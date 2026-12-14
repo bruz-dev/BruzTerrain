@@ -18,7 +18,7 @@ public final class CoreTest {
     }
     public static void main(String[] args)throws Exception{
         PerformanceParityTest.main(new String[0]);
-        PrivateLodTest.main(new String[0]);
+        PrivateGeologyTest.main(new String[0]);
         CaveTest.main(new String[0]);
         OrganicCaveTest.main(new String[0]);
         EconomyTest.main(new String[0]);

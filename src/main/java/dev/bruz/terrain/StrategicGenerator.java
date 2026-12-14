@@ -90,8 +90,6 @@ public final class StrategicGenerator extends ChunkGenerator {
         if(current==null){current=new Terrain(WorldGeology.seed(),terrain.scale(),terrain.version());privateDeposits=current;}
         return current;
     }
-    boolean allowsPublicLods(){return privateGeology&&!stoneFree&&!vanillaFeatures;}
-    PublicTerrainPayload publicTerrain(){return new PublicTerrainPayload(terrain.seed(),terrain.scale(),terrain.version(),((ProvinceBiomeSource)getBiomeSource()).biomeIds());}
     public boolean blocks(ResourceLocation dimension){return (blockEnd&&dimension.equals(Level.END.location()))||(blockNether&&dimension.equals(Level.NETHER.location()));}
     @Override protected MapCodec<? extends ChunkGenerator> codec(){return CODEC;}
     @Override public int getSeaLevel(){return Terrain.SEA;}
