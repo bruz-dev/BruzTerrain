@@ -92,6 +92,8 @@ public final class OrganicCaves {
     private static void lobe(Terrain t,int cx,int cz,int cy,int rx,int rz,int ry,long h,int fluid,int top,
                              int x0,int z0,int x1,int z1,Caves.Sink out){
         int bound=Math.max(rx,rz)+3;
+        // The raster loop would be empty: avoid trig and other lobe setup entirely.
+        if(!intersects(cx-bound,cz-bound,cx+bound,cz+bound,x0,z0,x1,z1))return;
         double angle=unit(Terrain.mix(h))*Math.PI,co=Math.cos(angle),si=Math.sin(angle);
         double ix=1.0/(rx*rx),iz=1.0/(rz*rz);
         for(int z=Math.max(z0,cz-bound);z<=Math.min(z1,cz+bound);z++)
