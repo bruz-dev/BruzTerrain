@@ -8,7 +8,8 @@ a=p.parse_args()
 if not -(2**63)<=a.seed<2**63 or not 512<=a.scale<=8192 or not 0<=a.richness<=12:p.error('seed must be a signed long, scale 512..8192, richness 0..12')
 root=pathlib.Path(__file__).resolve().parents[1]
 path='data/bruzterrain/worldgen/world_preset/strategic.json'
-data=json.loads((root/'src/main/resources'/path).read_text());g=data['dimensions']['minecraft:overworld']['generator'];g['biome_source'].update(terrain_seed=a.seed,region_scale=a.scale);if a.stone_free and a.vanilla_features:p.error('stone-free cannot be combined with vanilla features')
+data=json.loads((root/'src/main/resources'/path).read_text());g=data['dimensions']['minecraft:overworld']['generator'];g['biome_source'].update(terrain_seed=a.seed,region_scale=a.scale)
+if a.stone_free and a.vanilla_features:p.error('stone-free cannot be combined with vanilla features')
 g.update(stone_free=a.stone_free,regional_richness=a.richness,bulk_sections=not a.safe_sections,vanilla_features=a.vanilla_features,populate_animals=not (a.no_animals or a.stone_free),block_end=not a.allow_end,block_nether=not a.allow_nether)
 with zipfile.ZipFile(a.output,'w',zipfile.ZIP_DEFLATED) as z:
  z.writestr('pack.mcmeta',json.dumps({'pack':{'pack_format':48,'description':'BruzTerrain custom world settings'}}));z.writestr(path,json.dumps(data,indent=2))
