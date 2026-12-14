@@ -10,7 +10,7 @@ Minecraft **1.21.1**, NeoForge **21.1.268**, Java **21**. Strategic industrial t
 2. Run `gradle runServer` or `gradle runClient` for a disposable dev test; accept the EULA if prompted. Expected JAR after successful build: `build/libs/bruzterrain-0.1.0-alpha.jar`. Copy the JAR, not this project ZIP, to server and client `mods/`.
 3. Use a **NEW world**. In `server.properties` set `level-type=bruzterrain:strategic` (or `bruzterrain:strategic_nether` to keep Nether travel). On singleplayer choose BruzTerrain in World Type. Set `generate-structures=false` for a fully structure-free server. Overworld generator explicitly skips structures either way.
 4. For Overworld-only play copy `extras/bruzterrain-progression` (the folder containing `pack.mcmeta`) into the new world's `datapacks/` folder before first start. Optional `extras/bruzterrain-industrial` narrows oil biome eligibility and provides COE biome tags; verify installed mod assets before enabling. Do not install the extras on an unrelated world.
-5. Start on a disposable world. `/bruzterrain sample 0 0` should report `PLAINS Y=68`. Optional `/worldborder set 20000`. Keep normal simulation distance low during load tests. Follow `docs/DISTANT-HORIZONS.md` before enabling distant generation. 
+5. Start on a disposable world. `/bruzterrain sample 0 0` should report `PLAINS` with a seed-dependent dry elevation. Optional `/worldborder set 20000`. Keep normal simulation distance low during load tests. Follow `docs/DISTANT-HORIZONS.md` before enabling distant generation. 
 
 ## Terrain
 
@@ -56,6 +56,12 @@ Run `scripts/core-test.sh` or `scripts/core-test.bat` for the dependency-free Ja
 
 ## Terrain v2
 
-New Normal worlds (`minecraft:normal`) and strategic presets use the new geography; select `bruzterrain:vanilla` for the original Minecraft generator. Existing worlds without `terrain_version` retain v1 geography. Create a new world for v2, and use a new DH cache. `bruzterrain:stone_free` removes normal underground stone/deepslate and retains the surface shell and exposed deposits (no lava deposits or initial animals). It is a debug preset, not a survival world. `stone_free` cannot be combined with vanilla_features. The custom seed script supports `--stone-free`; continue selecting the named strategic preset when using that script.
+New Normal worlds (`minecraft:normal`) and strategic presets now use terrain v3; select `bruzterrain:vanilla` for the original Minecraft generator. Existing worlds without `terrain_version` retain v1 geography. Create a new world for v2, and use a new DH cache. `bruzterrain:stone_free` removes normal underground stone/deepslate and retains the surface shell and exposed deposits (no lava deposits or initial animals). It is a debug preset, not a survival world. `stone_free` cannot be combined with vanilla_features. The custom seed script supports `--stone-free`; continue selecting the named strategic preset when using that script.
 
 Distant Horizons 3.4.x: select **Chunks Only** under Distant Generator Plan and **Full** under chunk generation mode for real chunks. Approximate surface-first generation can show false oceans; see docs/DISTANT-HORIZONS.md. Existing cached LODs may need a reset. The core-only v2 benchmark in the authoring environment was 15,909 model chunks/sec; this is not Minecraft chunk throughput.
+
+## Terrain v3 — Battlefield landscape
+
+The default is now rolling, grass-covered ridges, wide lowland valleys, river corridors, irregular woodland patches, open grassland and deep coastal basins. Higher rocky summits are reserved for major uplands. A versioned formula keeps v1/v2 saved geography intact. **Use a new world and fresh DH LOD data for v3.** World spawn in v3 is set to the actual surface at the origin at creation, avoiding the old fixed Y=69 spawn and the vanilla noise-based spawn search (this bypasses vanilla bonus chest generation). The nearby 9×9 chunk area uses ordinary chunk setters and preserves section identity; heightmaps are primed before deposit placement and again after. These changes address plausible spawn defects but do not establish the root cause without logs and an in-game reproduction.
+
+Core Java 21 test: 2,882,065 assertions passed; largest sampled adjacent slope 3 blocks; 10,920 model chunks/s in a 10,000-chunk single-thread run (not Minecraft throughput). Five seeds passed the central clearing checks. Full game compilation, spawn lighting and DH remain to be tested.

@@ -18,8 +18,12 @@ public final class CoreTest {
     }
     public static void main(String[] args)throws Exception{
         Terrain t=new Terrain(783219401L,2048),other=new Terrain(99L,2048);
-        require(t.column(0,0).height()==68,"safe spawn");
-        require(t.column(-192,-192).land()==Terrain.Land.PLAINS,"safe negative spawn");
+        require(t.column(0,0).height()>Terrain.SEA+8,"safe spawn");
+        require(t.column(-192,-192).height()>Terrain.SEA,"safe negative spawn");
+        for(long seed:new long[]{783219401L,99L,1L,-100L,42L}){
+            Terrain map=new Terrain(seed,2048,3);
+            for(int z=-48;z<=48;z+=4)for(int x=-48;x<=48;x+=4){var c=map.column(x,z);require(c.land()==Terrain.Land.PLAINS&&c.height()>Terrain.SEA+3,"safe rolling spawn clearing");}
+        }
         var rand=new SplittableRandom(41);var distribution=new EnumMap<Terrain.Land,Integer>(Terrain.Land.class);
         var provs=new EnumMap<Terrain.Province,Integer>(Terrain.Province.class);
         int different=0,maxSlope=0;

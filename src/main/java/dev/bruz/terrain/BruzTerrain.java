@@ -3,6 +3,8 @@ package dev.bruz.terrain;
 import com.mojang.serialization.MapCodec;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -26,7 +28,17 @@ public final class BruzTerrain {
     public BruzTerrain(IEventBus modBus){
         GENERATORS.register(modBus);BIOMES.register(modBus);
         NeoForge.EVENT_BUS.addListener(this::travel);NeoForge.EVENT_BUS.addListener(this::commands);
+        NeoForge.EVENT_BUS.addListener(this::spawn);
         NeoForge.EVENT_BUS.addListener(this::started);NeoForge.EVENT_BUS.addListener(this::stopping);
+    }
+    private void spawn(LevelEvent.CreateSpawnPosition event){
+        if(event.getLevel() instanceof ServerLevel level && level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)
+            && level.getChunkSource().getGenerator() instanceof StrategicGenerator g && g.terrain().version()==3){
+            var origin=g.terrain().column(0,0);
+            // New worlds only. The v3 origin is a dry, grassy clearing, no noise-based search required.
+            event.getSettings().setSpawn(new BlockPos(0,origin.height()+1,0),0.0F);
+            event.setCanceled(true);
+        }
     }
     private void started(ServerStartedEvent event){
         if(event.getServer().overworld().getChunkSource().getGenerator() instanceof StrategicGenerator)DhCompatibility.useChunksOnly();

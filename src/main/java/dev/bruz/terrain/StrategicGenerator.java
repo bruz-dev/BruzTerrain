@@ -64,7 +64,7 @@ public final class StrategicGenerator extends ChunkGenerator {
     @Override public int getSeaLevel(){return Terrain.SEA;}
     @Override public int getMinY(){return Terrain.MIN_Y;}
     @Override public int getGenDepth(){return 384;}
-    @Override public int getSpawnHeight(LevelHeightAccessor height){return 69;}
+    @Override public int getSpawnHeight(LevelHeightAccessor height){return Math.max(height.getMinBuildHeight()+1,Math.min(height.getMaxBuildHeight()-2,terrain.column(0,0).height()+1));}
     private BlockState base(int y,int h,Terrain.Land land){
         if(stoneFree){
             if(y==Terrain.MIN_Y)return BEDROCK;
@@ -80,7 +80,7 @@ public final class StrategicGenerator extends ChunkGenerator {
             return switch(land){
                 case DESERT,BEACH -> y>=h-2?SAND:SANDSTONE;
                 case OCEAN,RIVER -> y==h?GRAVEL:STONE;
-                case MOUNTAIN -> h>110?STONE:y==h?GRASS:DIRT;
+                case MOUNTAIN -> h>(terrain.version()>=3?190:110)?STONE:y==h?GRASS:DIRT;
                 case VOLCANIC -> BASALT;
                 default -> y==h?GRASS:DIRT;
             };
@@ -91,6 +91,9 @@ public final class StrategicGenerator extends ChunkGenerator {
         // Already called on the scheduler's generation worker. Do not create another pool or block on it.
         Scratch s=SCRATCH.get();int cx=chunk.getPos().x,cz=chunk.getPos().z;
         terrain.fillChunk(cx,cz,s.h,s.l);
+        // Near initial spawn prefer the ordinary chunk setter and preserve section identity.
+        boolean safeSpawn=Math.abs(cx)<=4&&Math.abs(cz)<=4;
+        BlockPos.MutableBlockPos surfacePos=new BlockPos.MutableBlockPos();
         int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE;
         for(int h:s.h){min=Math.min(min,h);max=Math.max(max,h);}
         LevelChunkSection[] sections=chunk.getSections();
@@ -102,6 +105,14 @@ public final class StrategicGenerator extends ChunkGenerator {
             if(bottom>Terrain.MIN_Y&&top<min-3&&(top<0||bottom>=0))uniform=stoneFree?AIR:top<0?DEEP:STONE;
             else if(bottom>max&&top<=Terrain.SEA)uniform=WATER;
             if(uniform==AIR&&old.hasOnlyAir())continue;
+            if(safeSpawn){
+                for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                    int n=z*16+x;
+                    BlockState state=uniform==null?base(bottom+y,s.h[n],s.l[n]):uniform;
+                    if(!state.isAir())chunk.setBlockState(surfacePos.set(cx*16+x,bottom+y,cz*16+z),state,false);
+                }
+                continue;
+            }
             if(bulk&&uniform!=null&&old.hasOnlyAir()){
                 // New singleton palette, preserve the biome container, never share writable block storage.
                 LevelChunkSection filled=new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY,uniform,PalettedContainer.Strategy.SECTION_STATES),old.getBiomes());
@@ -116,6 +127,8 @@ public final class StrategicGenerator extends ChunkGenerator {
                 }
             } finally {old.release();}
         }
+        // The vanilla setter must see valid heightmaps before adding deposits.
+        Heightmap.primeHeightmaps(chunk,WG_MAPS);
         var blocks=oreBlocks();
         BlockPos.MutableBlockPos orePos=new BlockPos.MutableBlockPos();
         Deposits.generate(terrain,cx,cz,richness,(ore,x,y,z)->{
@@ -167,15 +180,17 @@ public final class StrategicGenerator extends ChunkGenerator {
         int cx=chunk.getPos().x,cz=chunk.getPos().z,wx=cx*16,wz=cz*16;
         long hash=terrain.hash(cx,cz,0xabcdeL);
         var center=terrain.column(wx+8,wz+8);
-        int trees=center.land()==Terrain.Land.FOREST?5:center.land()==Terrain.Land.PLAINS&&Terrain.bounded(hash,9)==0?1:0;
+        int trees=center.land()==Terrain.Land.FOREST?(terrain.version()>=3?7:5):center.land()==Terrain.Land.PLAINS&&Terrain.bounded(hash,terrain.version()>=3?15:9)==0?1:0;
+        if(terrain.version()>=3&&Math.abs(cx)<=3&&Math.abs(cz)<=3)trees=0;
         for(int i=0;i<trees;i++){
             hash=Terrain.mix(hash+i+1);int x=2+Terrain.bounded(hash,12),z=2+Terrain.bounded(hash>>>15,12);
             var c=terrain.column(wx+x,wz+z);int y=c.height();
             if(c.land()!=Terrain.Land.FOREST&&c.land()!=Terrain.Land.PLAINS)continue;
-            if(Math.abs(terrain.column(wx+x+2,wz+z).height()-y)>1||Math.abs(terrain.column(wx+x,wz+z+2).height()-y)>1)continue;
+            int slopeLimit=terrain.version()>=3?2:1;
+            if(Math.abs(terrain.column(wx+x+2,wz+z).height()-y)>slopeLimit||Math.abs(terrain.column(wx+x,wz+z+2).height()-y)>slopeLimit)continue;
             var p=new BlockPos(wx+x,y+1,wz+z);
             if(!chunk.getBlockState(p.below()).is(Blocks.GRASS_BLOCK)||!chunk.getBlockState(p).isAir())continue;
-            int height=4+Terrain.bounded(hash>>>24,3);
+            int height=4+Terrain.bounded(hash>>>24,terrain.version()>=3?5:3);
             boolean birch=Terrain.bounded(hash>>>32,4)==0;
             var log=(birch?Blocks.BIRCH_LOG:Blocks.OAK_LOG).defaultBlockState();
             var leaves=(birch?Blocks.BIRCH_LEAVES:Blocks.OAK_LEAVES).defaultBlockState().setValue(LeavesBlock.PERSISTENT,true);

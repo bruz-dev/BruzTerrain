@@ -1,6 +1,6 @@
 package dev.bruz.terrain.core;
 
-/** Stateless, world-coordinate geography. All constants are part of terrain format v1. */
+/** Stateless, world-coordinate geography. Versioned terrain formulas preserve geography in existing saves. */
 public final class Terrain {
     public static final int MIN_Y=-64, MAX_Y=319, SEA=63;
     public enum Land { PLAINS, FOREST, DESERT, MOUNTAIN, OCEAN, RIVER, BEACH, VOLCANIC }
@@ -8,10 +8,10 @@ public final class Terrain {
     public record Column(int height, Land land) {}
     private final long seed;
     private final int scale, version;
-    public Terrain(long seed, int scale) { this(seed,scale,2); }
+    public Terrain(long seed, int scale) { this(seed,scale,3); }
     public Terrain(long seed, int scale,int version) {
         if(scale<512 || scale>8192) throw new IllegalArgumentException("region_scale must be 512..8192");
-        if(version<1||version>2)throw new IllegalArgumentException("terrain_version must be 1 or 2");
+        if(version<1||version>3)throw new IllegalArgumentException("terrain_version must be 1, 2 or 3");
         this.seed=seed; this.scale=scale; this.version=version;
     }
     public long seed(){return seed;}
@@ -37,6 +37,7 @@ public final class Terrain {
     }
     public Column column(int x,int z){
         if(version==1)return legacyColumn(x,z);
+        if(version==3)return battlefieldColumn(x,z);
         double d=Math.max(Math.abs((long)x),Math.abs((long)z));
         double spawn=smooth((d-192)/576.0);
         double continental=0.76*noise(x,z,scale*3,11)+0.24*noise(x,z,scale,17);
@@ -62,6 +63,43 @@ public final class Terrain {
         else if(height<=SEA+2)land=Land.BEACH;
         else if(spawn<0.5||land==Land.RIVER)land=Land.PLAINS;
         return new Column(height,land);
+    }
+    /** Smooth military-sandbox geography: coast, wide valleys, grassy ridges and woodland patches. */
+    private Column battlefieldColumn(int x,int z){
+        int continentScale=scale*3;
+        double c=0.78*noise(x,z,continentScale,101)+0.22*noise(x,z,scale,103);
+        double origin=Math.hypot((double)x,z);
+        double home=1-smooth(origin/(scale*1.8));
+        c=lerp(c,0.70,home);
+        double land=smooth((c-0.40)/0.16);
+        double sea=smooth((0.40-c)/0.24);
+        // Long ridges and rounded hills, with a broad valley floor between them.
+        int warp=Math.max(256,scale/3);
+        int wx=x+(int)((noise(x,z,warp,107)-0.5)*warp*0.7);
+        int wz=z+(int)((noise(x,z,warp,109)-0.5)*warp*0.7);
+        double ridge=1-Math.abs(2*noise(wx,wz,Math.max(320,scale/2),113)-1);
+        double broad=noise(wx,wz,Math.max(240,scale/4),127);
+        double hill=noise(x,z,Math.max(96,scale/12),131);
+        double rough=noise(x,z,Math.max(32,scale/48),137);
+        double climate=noise(x,z,scale*2,139);
+        double upland=smooth((noise(x,z,scale,149)-0.47)/0.40);
+        double relief=8+34*broad+26*hill+5*rough+upland*(30+78*ridge*ridge);
+        relief=lerp(12+18*broad+16*hill,relief,smooth(origin/850.0));
+        double h=SEA+1+(c-0.40)*22+land*relief-sea*(65+18*broad);
+        double river=Math.abs(noise(wx,wz,Math.max(512,scale*3/4),151)-0.5);
+        // Reserve broad, traversable floodplains; only the central channel is submerged.
+        double valley=(1-smooth(river/0.12))*land*(1-0.95*(1-smooth(origin/256.0)));
+        double channel=(1-smooth(river/0.015))*land*smooth(origin/256.0);
+        h=lerp(h,SEA+5+5*hill,valley*0.90);
+        h=lerp(h,SEA-5,channel);
+        // A small spawn woodland clearing, not a flat platform or square transition.
+        double forest=0.70*noise(wx,wz,Math.max(112,scale/10),157)+0.30*noise(x,z,Math.max(40,scale/35),163);
+        int height=Math.max(MIN_Y+8,Math.min(MAX_Y-16,(int)Math.floor(h)));
+        Land type=climate<0.19&&origin>850?Land.DESERT:forest>0.57&&origin>72?Land.FOREST:Land.PLAINS;
+        if(height>145&&upland>0.68)type=climate<0.16?Land.VOLCANIC:Land.MOUNTAIN;
+        if(height<SEA)type=channel>0.25&&c>0.44?Land.RIVER:Land.OCEAN;
+        else if(height<=SEA+2)type=Land.BEACH;
+        return new Column(height,type);
     }
     private Column legacyColumn(int x,int z){
         double d=Math.max(Math.abs((long)x),Math.abs((long)z));

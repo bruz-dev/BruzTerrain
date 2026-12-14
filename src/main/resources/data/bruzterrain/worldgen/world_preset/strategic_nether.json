@@ -18,7 +18,7 @@
             "minecraft:beach",
             "minecraft:badlands"
           ],
-          "terrain_version": 2
+          "terrain_version": 3
         },
         "regional_richness": 4,
         "bulk_sections": true,

@@ -1,6 +1,6 @@
 {
-  "generator.bruzterrain.strategic": "BruzTerrain — Strategic Overworld",
-  "generator.bruzterrain.strategic_nether": "BruzTerrain — Strategic + Nether",
+  "generator.bruzterrain.strategic": "BruzTerrain — Battlefield Overworld",
+  "generator.bruzterrain.strategic_nether": "BruzTerrain — Battlefield + Nether",
   "generator.bruzterrain.stone_free": "BruzTerrain — Stone-free Debug",
   "generator.bruzterrain.vanilla": "Vanilla Overworld (original)"
 }
