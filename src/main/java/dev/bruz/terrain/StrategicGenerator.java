@@ -151,10 +151,30 @@ public final class StrategicGenerator extends ChunkGenerator {
             }
             old.acquire();
             try{
-                for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-                    int n=z*16+x;
-                    BlockState state=uniform==null?base(bottom+y,s.h[n],s.l[n],s.styles[n]):uniform;
-                    if(!state.isAir())old.setBlockState(x,y,z,state,false);
+                if(uniform!=null){
+                    // Non-bulk fallback: no per-block terrain classification.
+                    if(!uniform.isAir())for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+                        old.setBlockState(x,y,z,uniform,false);
+                }else{
+                    // Mixed sections: visit only non-air spans. Classify the four surface
+                    // blocks once each, not the entire section. Keep the original
+                    // behavior of leaving existing blocks untouched wherever base is air.
+                    for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                        int n=z*16+x,h=s.h[n];
+                        if(bottom<=Terrain.MIN_Y&&top>=Terrain.MIN_Y)
+                            old.setBlockState(x,Terrain.MIN_Y-bottom,z,BEDROCK,false);
+                        if(!stoneFree){
+                            int lo=bottom,hi=Math.min(top,h-4);
+                            int deepEnd=Math.min(hi,-1);
+                            for(int y=lo;y<=Math.min(deepEnd,Terrain.MIN_Y-1);y++)old.setBlockState(x,y-bottom,z,DEEP,false);
+                            for(int y=Math.max(lo,Terrain.MIN_Y+1);y<=deepEnd;y++)old.setBlockState(x,y-bottom,z,DEEP,false);
+                            for(int y=Math.max(lo,0);y<=hi;y++)old.setBlockState(x,y-bottom,z,STONE,false);
+                        }
+                        for(int y=Math.max(Math.max(bottom,h-3),Terrain.MIN_Y+1);y<=Math.min(top,h);y++)
+                            old.setBlockState(x,y-bottom,z,base(y,h,s.l[n],s.styles[n]),false);
+                        for(int y=Math.max(Math.max(bottom,h+1),Terrain.MIN_Y+1);y<=Math.min(top,Terrain.SEA);y++)
+                            old.setBlockState(x,y-bottom,z,WATER,false);
+                    }
                 }
             } finally {old.release();}
         }
