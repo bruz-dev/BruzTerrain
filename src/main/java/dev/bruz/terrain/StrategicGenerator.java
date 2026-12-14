@@ -134,7 +134,9 @@ public final class StrategicGenerator extends ChunkGenerator {
     }
     @Override public void validate(){if(vanillaFeatures)super.validate();}
     @Override public void buildSurface(WorldGenRegion region,StructureManager structures,RandomState random,ChunkAccess chunk){}
-    @Override public void applyCarvers(WorldGenRegion region,long seed,RandomState random,BiomeManager biomes,StructureManager structures,ChunkAccess chunk){}
+    @Override public void applyCarvers(WorldGenRegion region,long seed,RandomState random,BiomeManager biomes,StructureManager structures,ChunkAccess chunk,GenerationStep.Carving step){
+        // Deliberately skip vanilla cave and canyon carving for strategic terrain.
+    }
     @Override public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structures,RandomState random,long seed){
         return ChunkGeneratorStructureState.createForFlat(random,seed,getBiomeSource(),java.util.stream.Stream.empty());
     }
