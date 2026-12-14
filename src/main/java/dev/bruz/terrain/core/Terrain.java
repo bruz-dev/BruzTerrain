@@ -8,10 +8,10 @@ public final class Terrain {
     public record Column(int height, Land land) {}
     private final long seed;
     private final int scale, version;
-    public Terrain(long seed, int scale) { this(seed,scale,3); }
+    public Terrain(long seed, int scale) { this(seed,scale,4); }
     public Terrain(long seed, int scale,int version) {
         if(scale<512 || scale>8192) throw new IllegalArgumentException("region_scale must be 512..8192");
-        if(version<1||version>3)throw new IllegalArgumentException("terrain_version must be 1, 2 or 3");
+        if(version<1||version>4)throw new IllegalArgumentException("terrain_version must be 1..4");
         this.seed=seed; this.scale=scale; this.version=version;
     }
     public long seed(){return seed;}
@@ -38,6 +38,7 @@ public final class Terrain {
     public Column column(int x,int z){
         if(version==1)return legacyColumn(x,z);
         if(version==3)return battlefieldColumn(x,z);
+        if(version==4)return wallColumn(x,z);
         double d=Math.max(Math.abs((long)x),Math.abs((long)z));
         double spawn=smooth((d-192)/576.0);
         double continental=0.76*noise(x,z,scale*3,11)+0.24*noise(x,z,scale,17);
@@ -98,6 +99,54 @@ public final class Terrain {
         Land type=climate<0.19&&origin>850?Land.DESERT:forest>0.57&&origin>72?Land.FOREST:Land.PLAINS;
         if(height>145&&upland>0.68)type=climate<0.16?Land.VOLCANIC:Land.MOUNTAIN;
         if(height<SEA)type=channel>0.25&&c>0.44?Land.RIVER:Land.OCEAN;
+        else if(height<=SEA+2)type=Land.BEACH;
+        return new Column(height,type);
+    }
+    /** Compact inland seas, rolling lowlands and steep, continuous quadratic ridges. */
+    private Column wallColumn(int x,int z){
+        double origin2=(double)x*x+(double)z*z;
+        double away=smooth((origin2-128.0*128)/(700.0*700-128.0*128));
+        int warp=Math.max(256,scale/3);
+        int wx=x+(int)((noise(x,z,warp,201)-0.5)*warp*0.85);
+        int wz=z+(int)((noise(x,z,warp,203)-0.5)*warp*0.85);
+        double broad=noise(wx,wz,Math.max(240,scale/4),207);
+        double hill=noise(x,z,Math.max(96,scale/12),211);
+        double detail=noise(x,z,Math.max(32,scale/48),213);
+        double climate=noise(x,z,scale*2,217);
+        double h=SEA+9+24*broad+26*hill+5*detail;
+        // Narrow watercourses within broad valleys; mountain ridges are applied afterwards.
+        double river=Math.abs(noise(wx,wz,Math.max(512,scale*3/4),219)-0.5);
+        double valley=(1-smooth(river/0.11))*away;
+        double channel=(1-smooth(river/0.012))*away;
+        h=lerp(h,SEA+5+5*hill,0.9*valley);
+        h=lerp(h,SEA-5,channel);
+        // A warped contour network: quadratic cross-section, increasingly steep toward the crest.
+        double axis=Math.abs(noise(wx,wz,Math.max(400,Math.min(1500,scale/2)),223)-0.5);
+        double ridge=Math.max(0,1-axis/0.15);
+        double crest=278+24*noise(x,z,Math.max(160,scale/5),227);
+        h=lerp(h,crest,ridge*ridge*away);
+        // One jittered, irregular basin per active cell. Every basin and its shoreline taper
+        // fit inside the cell; the dry separator prevents adjoining seas from merging.
+        final int cell=1600;
+        int gx=Math.floorDiv(x,cell),gz=Math.floorDiv(z,cell);
+        long bits=hash(gx,gz,229);
+        double basin=Double.POSITIVE_INFINITY;
+        if(bounded(bits,7)!=0){
+            int bx=cell/2+bounded(mix(bits),129)-64;
+            int bz=cell/2+bounded(mix(bits^31),129)-64;
+            double rx=390+bounded(mix(bits^37),171),rz=390+bounded(mix(bits^41),171);
+            double dx=(Math.floorMod(x,cell)-bx)/rx,dz=(Math.floorMod(z,cell)-bz)/rz;
+            basin=dx*dx+dz*dz+(detail-0.5)*0.14;
+            if(basin<1.45){
+                if(basin<1)h=SEA-1-52*smooth((1-basin)/0.85);
+                else h=lerp(SEA-1,h,smooth((basin-1)/0.45));
+            }
+        }
+        int height=Math.max(MIN_Y+8,Math.min(MAX_Y-16,(int)Math.floor(h)));
+        double forest=0.70*noise(wx,wz,Math.max(112,scale/10),233)+0.30*detail;
+        Land type=climate<0.19&&origin2>850.0*850?Land.DESERT:forest>0.57&&origin2>72.0*72?Land.FOREST:Land.PLAINS;
+        if(height>145&&ridge>0.35)type=climate<0.16?Land.VOLCANIC:Land.MOUNTAIN;
+        if(height<SEA)type=basin<1.45?Land.OCEAN:Land.RIVER;
         else if(height<=SEA+2)type=Land.BEACH;
         return new Column(height,type);
     }

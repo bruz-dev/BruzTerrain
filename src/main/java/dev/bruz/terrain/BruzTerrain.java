@@ -33,9 +33,9 @@ public final class BruzTerrain {
     }
     private void spawn(LevelEvent.CreateSpawnPosition event){
         if(event.getLevel() instanceof ServerLevel level && level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)
-            && level.getChunkSource().getGenerator() instanceof StrategicGenerator g && g.terrain().version()==3){
+            && level.getChunkSource().getGenerator() instanceof StrategicGenerator g && g.terrain().version()>=3){
             var origin=g.terrain().column(0,0);
-            // New worlds only. The v3 origin is a dry, grassy clearing, no noise-based search required.
+            // New worlds only. The v3+ origin is a dry, grassy clearing, no noise-based search required.
             event.getSettings().setSpawn(new BlockPos(0,origin.height()+1,0),0.0F);
             event.setCanceled(true);
         }
