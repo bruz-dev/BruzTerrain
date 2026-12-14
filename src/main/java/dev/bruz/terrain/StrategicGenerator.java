@@ -5,6 +5,7 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.bruz.terrain.core.Deposits;
 import dev.bruz.terrain.core.Caves;
+import dev.bruz.terrain.core.CaveColumnCache;
 import dev.bruz.terrain.core.Terrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
@@ -56,6 +57,24 @@ public final class StrategicGenerator extends ChunkGenerator {
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
     private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256]; final int[] styles=new int[256]; final java.util.BitSet caveFloors=new java.util.BitSet(128*256),caveCeilings=new java.util.BitSet(128*256);}
     private static final ThreadLocal<Scratch> SCRATCH=ThreadLocal.withInitial(Scratch::new);
+    private static final ThreadLocal<CaveColumnCache> COLUMN_CAVES=ThreadLocal.withInitial(CaveColumnCache::new);
+    @jdk.jfr.Name("dev.bruz.terrain.ChunkGeneration")
+    @jdk.jfr.Label("BruzTerrain noise stage")
+    @jdk.jfr.Category({"BruzTerrain","World generation"})
+    @jdk.jfr.StackTrace(false)
+    static final class GenerationEvent extends jdk.jfr.Event {
+        int chunkX,chunkZ;
+        @jdk.jfr.Timespan(jdk.jfr.Timespan.NANOSECONDS) long geography;
+        @jdk.jfr.Timespan(jdk.jfr.Timespan.NANOSECONDS) long sections;
+        @jdk.jfr.Timespan(jdk.jfr.Timespan.NANOSECONDS) long firstHeightmaps;
+        @jdk.jfr.Timespan(jdk.jfr.Timespan.NANOSECONDS) long caveCarving;
+        @jdk.jfr.Timespan(jdk.jfr.Timespan.NANOSECONDS) long deposits;
+        @jdk.jfr.Timespan(jdk.jfr.Timespan.NANOSECONDS) long caveDecoration;
+        @jdk.jfr.Timespan(jdk.jfr.Timespan.NANOSECONDS) long finalHeightmaps;
+        private long previous;
+        long lap(){long now=System.nanoTime(),delta=now-previous;previous=now;return delta;}
+    }
+    private static final jdk.jfr.EventType GENERATION_EVENT=jdk.jfr.EventType.getEventType(GenerationEvent.class);
     public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile,int caveProfile){
         super(source);
         if(!(source instanceof ProvinceBiomeSource p))throw new IllegalArgumentException("bruzterrain:strategic requires bruzterrain:regional biome_source");
@@ -108,6 +127,8 @@ public final class StrategicGenerator extends ChunkGenerator {
     @Override public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender,RandomState random,StructureManager structures,ChunkAccess chunk){
         // Already called on the scheduler's generation worker. Do not create another pool or block on it.
         Scratch s=SCRATCH.get();int cx=chunk.getPos().x,cz=chunk.getPos().z;
+        GenerationEvent event=GENERATION_EVENT.isEnabled()?new GenerationEvent():null;
+        if(event!=null){event.chunkX=cx;event.chunkZ=cz;event.begin();event.previous=System.nanoTime();}
         terrain.fillChunk(cx,cz,s.h,s.l);
         java.util.Arrays.fill(s.styles,0);
         if(terrain.version()>=5&&!stoneFree){
@@ -122,6 +143,7 @@ public final class StrategicGenerator extends ChunkGenerator {
                 s.styles[n]=mountainStyle(h,slope);
             }
         }
+        if(event!=null)event.geography=event.lap();
         // Near initial spawn prefer the ordinary chunk setter and preserve section identity.
         boolean safeSpawn=Math.abs(cx)<=4&&Math.abs(cz)<=4;
         BlockPos.MutableBlockPos surfacePos=new BlockPos.MutableBlockPos();
@@ -151,15 +173,37 @@ public final class StrategicGenerator extends ChunkGenerator {
             }
             old.acquire();
             try{
-                for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-                    int n=z*16+x;
-                    BlockState state=uniform==null?base(bottom+y,s.h[n],s.l[n],s.styles[n]):uniform;
-                    if(!state.isAir())old.setBlockState(x,y,z,state,false);
+                if(uniform!=null){
+                    // Non-bulk fallback: no per-block terrain classification.
+                    if(!uniform.isAir())for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++)
+                        old.setBlockState(x,y,z,uniform,false);
+                }else{
+                    // Mixed sections: visit only non-air spans. Classify the four surface
+                    // blocks once each, not the entire section. Keep the original
+                    // behavior of leaving existing blocks untouched wherever base is air.
+                    for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                        int n=z*16+x,h=s.h[n];
+                        if(bottom<=Terrain.MIN_Y&&top>=Terrain.MIN_Y)
+                            old.setBlockState(x,Terrain.MIN_Y-bottom,z,BEDROCK,false);
+                        if(!stoneFree){
+                            int lo=bottom,hi=Math.min(top,h-4);
+                            int deepEnd=Math.min(hi,-1);
+                            for(int y=lo;y<=Math.min(deepEnd,Terrain.MIN_Y-1);y++)old.setBlockState(x,y-bottom,z,DEEP,false);
+                            for(int y=Math.max(lo,Terrain.MIN_Y+1);y<=deepEnd;y++)old.setBlockState(x,y-bottom,z,DEEP,false);
+                            for(int y=Math.max(lo,0);y<=hi;y++)old.setBlockState(x,y-bottom,z,STONE,false);
+                        }
+                        for(int y=Math.max(Math.max(bottom,h-3),Terrain.MIN_Y+1);y<=Math.min(top,h);y++)
+                            old.setBlockState(x,y-bottom,z,base(y,h,s.l[n],s.styles[n]),false);
+                        for(int y=Math.max(Math.max(bottom,h+1),Terrain.MIN_Y+1);y<=Math.min(top,Terrain.SEA);y++)
+                            old.setBlockState(x,y-bottom,z,WATER,false);
+                    }
                 }
             } finally {old.release();}
         }
+        if(event!=null)event.sections=event.lap();
         // The vanilla setter must see valid heightmaps before adding deposits.
         Heightmap.primeHeightmaps(chunk,WG_MAPS);
+        if(event!=null)event.firstHeightmaps=event.lap();
         if(caves){
             s.caveFloors.clear();s.caveCeilings.clear();
             // Rasterize only the affected spans. Keep at least seven solid blocks above them.
@@ -182,6 +226,7 @@ public final class StrategicGenerator extends ChunkGenerator {
                 }
             });
         }
+        if(event!=null)event.caveCarving=event.lap();
         var blocks=oreBlocks();
         BlockPos.MutableBlockPos orePos=new BlockPos.MutableBlockPos();
         Deposits.generate(terrain,cx,cz,richness,oreProfile,(ore,x,y,z)->{
@@ -195,8 +240,11 @@ public final class StrategicGenerator extends ChunkGenerator {
             // Standard chunk write for luminous ores and fluid/light bookkeeping.
             chunk.setBlockState(orePos.set(cx*16+x,y,cz*16+z),y<0?pair.deep():pair.normal(),false);
         });
+        if(event!=null)event.deposits=event.lap();
         if(caves&&caveProfile==2)decorateCaves(chunk,cx,cz,s);
+        if(event!=null)event.caveDecoration=event.lap();
         Heightmap.primeHeightmaps(chunk,WG_MAPS);
+        if(event!=null){event.finalHeightmaps=event.lap();event.end();event.commit();}
         return CompletableFuture.completedFuture(chunk);
     }
     // Decorate only final exposed span boundaries, never replace ores or fluids.
@@ -366,7 +414,7 @@ public final class StrategicGenerator extends ChunkGenerator {
         for(int i=0;i<states.length;i++)states[i]=base(min+i,c.height(),c.land(),style);
         if(caves){
             // DH and other base-column consumers see the same geometry as real chunks.
-            Caves.column(terrain,x,z,caveProfile,(wx,wz,lo,hi,fluid,top)->{
+            COLUMN_CAVES.get().column(terrain,x,z,caveProfile,(wx,wz,lo,hi,fluid,top)->{
                 int bottom=Math.max(lo,min+1),roof=Math.min(Math.min(hi,Caves.roofLimit(c.height())),min+states.length-1);
                 for(int y=bottom;y<=roof;y++){
                     int index=y-min;

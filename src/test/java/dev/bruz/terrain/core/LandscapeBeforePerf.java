@@ -1,0 +1,82 @@
+package dev.bruz.terrain.core;
+
+/** Frozen pre-optimization V5 reference for exact height/land regression tests. */
+final class LandscapeBeforePerf {
+    private static final int SEA=Terrain.SEA, CELL=1600;
+    private static double clamp(double a){return Math.max(0,Math.min(1,a));}
+    private static double smooth(double a){a=clamp(a);return a*a*(3-2*a);}
+    private static double mix(double a,double b,double t){return a+(b-a)*t;}
+    private static double unit(long v){return (v>>>11)*0x1.0p-53;}
+    private static double value(Terrain t,int x,int z,int size,long salt){
+        int ix=Math.floorDiv(x,size),iz=Math.floorDiv(z,size);
+        double fx=smooth(Math.floorMod(x,size)/(double)size),fz=smooth(Math.floorMod(z,size)/(double)size);
+        return mix(mix(unit(t.hash(ix,iz,salt)),unit(t.hash(ix+1,iz,salt)),fx),mix(unit(t.hash(ix,iz+1,salt)),unit(t.hash(ix+1,iz+1,salt)),fx),fz);
+    }
+    private static double dot(long hash,double x,double z){
+        return switch((int)hash&7){case 0->x;case 1->-x;case 2->z;case 3->-z;case 4->(x+z)*0.7071067811865476;case 5->(x-z)*0.7071067811865476;case 6->(z-x)*0.7071067811865476;default->(-x-z)*0.7071067811865476;};
+    }
+    private static double gradient(Terrain t,int x,int z,int size,long salt){
+        int ix=Math.floorDiv(x,size),iz=Math.floorDiv(z,size);
+        double u=Math.floorMod(x,size)/(double)size,v=Math.floorMod(z,size)/(double)size;
+        double fx=u*u*u*(u*(u*6-15)+10),fz=v*v*v*(v*(v*6-15)+10);
+        return mix(mix(dot(t.hash(ix,iz,salt),u,v),dot(t.hash(ix+1,iz,salt),u-1,v),fx),mix(dot(t.hash(ix,iz+1,salt),u,v-1),dot(t.hash(ix+1,iz+1,salt),u-1,v-1),fx),fz);
+    }
+    private static double ridge(double n){double r=clamp(1-Math.abs(n)*1.65);return r*r;}
+    static Terrain.Column sample(Terrain t,int x,int z){
+        int s=t.scale();
+        double radius2=(double)x*x+(double)z*z;
+        double home=smooth((radius2-96.0*96)/(850.0*850-96.0*96));
+        // Broad coordinate distortion shared by landforms, not high-frequency jitter.
+        int wx=x+(int)((value(t,x,z,Math.max(320,s/3),301)-0.5)*300);
+        int wz=z+(int)((value(t,x,z,Math.max(320,s/3),303)-0.5)*300);
+        double broad=value(t,wx,wz,Math.max(320,s/3),307);
+        double hill=value(t,x,z,Math.max(110,s/13),311);
+        double fine=value(t,x,z,Math.max(30,s/48),313);
+        double regional=0.68*value(t,wx,wz,Math.max(750,s),317)+0.32*value(t,wx,wz,Math.max(380,s/2),319);
+        double uplift=smooth((regional-0.43)/0.35)*home;
+        double rolling=SEA+11+20*broad+13*hill+3*fine;
+        double valley=Math.abs(value(t,wx,wz,Math.max(500,s/2),331)-0.5);
+        double flood=(1-smooth(valley/0.16))*home;
+        rolling=mix(rolling,SEA+5+8*hill,0.78*flood);
+        double spine=ridge(gradient(t,wx,wz,Math.max(450,s/2),337));
+        double folds=ridge(gradient(t,wx+wz/3,wz-wx/3,Math.max(150,s/9),347));
+        double gullies=ridge(gradient(t,x,z,Math.max(48,s/32),349));
+        // Wide foothills and secondary spurs; finer cuts strengthen with uplift.
+        double mountain=36+190*(0.60*spine+0.27*folds+0.13*gullies)+15*hill;
+        double pass=smooth((value(t,wx,wz,Math.max(230,s/6),353)-0.20)/0.44);
+        double h=rolling+uplift*mountain*(0.43+0.57*pass);
+        // Shallow channels only in lowland corridors; never cut an entire mountain to sea level.
+        double channel=(1-smooth(valley/0.014))*home*(1-smooth(uplift/0.20));
+        h=mix(h,SEA-4,channel);
+        // Warp the basin lattice at regional scale, keeping the local shape bounded.
+        int sx=x+(int)((value(t,x,z,1100,357)-0.5)*540),sz=z+(int)((value(t,x,z,1300,358)-0.5)*540);
+        int gx=Math.floorDiv(sx,CELL),gz=Math.floorDiv(sz,CELL);
+        long b=t.hash(gx,gz,359);
+        double basin=Double.POSITIVE_INFINITY;
+        if(Terrain.bounded(b,5)!=0){
+            int bx=800+Terrain.bounded(Terrain.mix(b),281)-140,bz=800+Terrain.bounded(Terrain.mix(b^17),281)-140;
+            double rx=300+Terrain.bounded(Terrain.mix(b^23),231),rz=270+Terrain.bounded(Terrain.mix(b^29),241);
+            double u=(Math.floorMod(sx,CELL)-bx+100*(value(t,x,z,240,361)-0.5))/rx;
+            double v=(Math.floorMod(sz,CELL)-bz+120*(value(t,x,z,310,367)-0.5))/rz;
+            double skew=(unit(Terrain.mix(b^37))-0.5)*0.8;
+            basin=u*u+v*v+skew*u*v+0.40*(value(t,x,z,240,373)-0.5)+0.12*(fine-0.5)+0.20*u*(v*v-0.5);
+            // Taper all basin effects before cell edges: no coordinate-boundary seams.
+            double edge=Math.min(Math.min(Math.floorMod(sx,CELL),CELL-Math.floorMod(sx,CELL)),Math.min(Math.floorMod(sz,CELL),CELL-Math.floorMod(sz,CELL)));
+            double coastalMask=smooth(edge/100.0)*home;
+            if(basin<1.35){
+                double coast=SEA-1-43*smooth((1-basin)/0.85);
+                h=mix(h,mix(coast,h,smooth((basin-0.94)/0.41)),coastalMask);
+            }
+        }
+        // Compression, not clipping, retains the shape of the highest peaks.
+        if(h>240)h=240+64*(h-240)/(64+h-240);
+        double climate=mix(0.5,value(t,x,z,Math.max(1200,s*2),379),home);
+        double woodland=0.72*value(t,wx,wz,Math.max(110,s/12),383)+0.28*value(t,x,z,Math.max(35,s/45),389);
+        int y=(int)Math.floor(h);
+        Terrain.Land land=climate<0.18?Terrain.Land.DESERT:woodland>0.56&&radius2>96.0*96?Terrain.Land.FOREST:Terrain.Land.PLAINS;
+        if(y>145&&uplift>0.3)land=climate<0.15?Terrain.Land.VOLCANIC:Terrain.Land.MOUNTAIN;
+        if(y<SEA)land=basin<1.35?Terrain.Land.OCEAN:Terrain.Land.RIVER;
+        else if(y<=SEA+2)land=Terrain.Land.BEACH;
+        return new Terrain.Column(y,land);
+    }
+}

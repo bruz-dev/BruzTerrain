@@ -9,7 +9,7 @@ final class Landscape {
     private static double unit(long v){return (v>>>11)*0x1.0p-53;}
     private static double value(Terrain t,int x,int z,int size,long salt){
         int ix=Math.floorDiv(x,size),iz=Math.floorDiv(z,size);
-        double fx=smooth(Math.floorMod(x,size)/(double)size),fz=smooth(Math.floorMod(z,size)/(double)size);
+        double fx=smooth((x-ix*size)/(double)size),fz=smooth((z-iz*size)/(double)size);
         return mix(mix(unit(t.hash(ix,iz,salt)),unit(t.hash(ix+1,iz,salt)),fx),mix(unit(t.hash(ix,iz+1,salt)),unit(t.hash(ix+1,iz+1,salt)),fx),fz);
     }
     private static double dot(long hash,double x,double z){
@@ -17,7 +17,7 @@ final class Landscape {
     }
     private static double gradient(Terrain t,int x,int z,int size,long salt){
         int ix=Math.floorDiv(x,size),iz=Math.floorDiv(z,size);
-        double u=Math.floorMod(x,size)/(double)size,v=Math.floorMod(z,size)/(double)size;
+        double u=(x-ix*size)/(double)size,v=(z-iz*size)/(double)size;
         double fx=u*u*u*(u*(u*6-15)+10),fz=v*v*v*(v*(v*6-15)+10);
         return mix(mix(dot(t.hash(ix,iz,salt),u,v),dot(t.hash(ix+1,iz,salt),u-1,v),fx),mix(dot(t.hash(ix,iz+1,salt),u,v-1),dot(t.hash(ix+1,iz+1,salt),u-1,v-1),fx),fz);
     }
@@ -38,13 +38,17 @@ final class Landscape {
         double valley=Math.abs(value(t,wx,wz,Math.max(500,s/2),331)-0.5);
         double flood=(1-smooth(valley/0.16))*home;
         rolling=mix(rolling,SEA+5+8*hill,0.78*flood);
-        double spine=ridge(gradient(t,wx,wz,Math.max(450,s/2),337));
-        double folds=ridge(gradient(t,wx+wz/3,wz-wx/3,Math.max(150,s/9),347));
-        double gullies=ridge(gradient(t,x,z,Math.max(48,s/32),349));
-        // Wide foothills and secondary spurs; finer cuts strengthen with uplift.
-        double mountain=36+190*(0.60*spine+0.27*folds+0.13*gullies)+15*hill;
-        double pass=smooth((value(t,wx,wz,Math.max(230,s/6),353)-0.20)/0.44);
-        double h=rolling+uplift*mountain*(0.43+0.57*pass);
+        double h=rolling;
+        // With zero uplift these four noise samples contribute exactly zero.
+        // Retain the original arithmetic order for every nonzero-uplift column.
+        if(uplift!=0){
+            double spine=ridge(gradient(t,wx,wz,Math.max(450,s/2),337));
+            double folds=ridge(gradient(t,wx+wz/3,wz-wx/3,Math.max(150,s/9),347));
+            double gullies=ridge(gradient(t,x,z,Math.max(48,s/32),349));
+            double mountain=36+190*(0.60*spine+0.27*folds+0.13*gullies)+15*hill;
+            double pass=smooth((value(t,wx,wz,Math.max(230,s/6),353)-0.20)/0.44);
+            h=rolling+uplift*mountain*(0.43+0.57*pass);
+        }
         // Shallow channels only in lowland corridors; never cut an entire mountain to sea level.
         double channel=(1-smooth(valley/0.014))*home*(1-smooth(uplift/0.20));
         h=mix(h,SEA-4,channel);
@@ -70,13 +74,15 @@ final class Landscape {
         }
         // Compression, not clipping, retains the shape of the highest peaks.
         if(h>240)h=240+64*(h-240)/(64+h-240);
-        double climate=mix(0.5,value(t,x,z,Math.max(1200,s*2),379),home);
-        double woodland=0.72*value(t,wx,wz,Math.max(110,s/12),383)+0.28*value(t,x,z,Math.max(35,s/45),389);
         int y=(int)Math.floor(h);
-        Terrain.Land land=climate<0.18?Terrain.Land.DESERT:woodland>0.56&&radius2>96.0*96?Terrain.Land.FOREST:Terrain.Land.PLAINS;
-        if(y>145&&uplift>0.3)land=climate<0.15?Terrain.Land.VOLCANIC:Terrain.Land.MOUNTAIN;
-        if(y<SEA)land=basin<1.35?Terrain.Land.OCEAN:Terrain.Land.RIVER;
-        else if(y<=SEA+2)land=Terrain.Land.BEACH;
-        return new Terrain.Column(y,land);
+        // Water, beaches and mountains overwrite the woodland classification.
+        if(y<SEA)return new Terrain.Column(y,basin<1.35?Terrain.Land.OCEAN:Terrain.Land.RIVER);
+        if(y<=SEA+2)return new Terrain.Column(y,Terrain.Land.BEACH);
+        double climate=mix(0.5,value(t,x,z,Math.max(1200,s*2),379),home);
+        if(y>145&&uplift>0.3)return new Terrain.Column(y,climate<0.15?Terrain.Land.VOLCANIC:Terrain.Land.MOUNTAIN);
+        if(climate<0.18)return new Terrain.Column(y,Terrain.Land.DESERT);
+        if(radius2<=96.0*96)return new Terrain.Column(y,Terrain.Land.PLAINS);
+        double woodland=0.72*value(t,wx,wz,Math.max(110,s/12),383)+0.28*value(t,x,z,Math.max(35,s/45),389);
+        return new Terrain.Column(y,woodland>0.56?Terrain.Land.FOREST:Terrain.Land.PLAINS);
     }
 }
