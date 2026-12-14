@@ -36,25 +36,27 @@ public final class StrategicGenerator extends ChunkGenerator {
         Codec.BOOL.optionalFieldOf("vanilla_features",false).forGetter(g->g.vanillaFeatures),
         Codec.BOOL.optionalFieldOf("populate_animals",true).forGetter(g->g.populateAnimals),
         Codec.BOOL.optionalFieldOf("block_end",true).forGetter(g->g.blockEnd),
-        Codec.BOOL.optionalFieldOf("block_nether",true).forGetter(g->g.blockNether)
+        Codec.BOOL.optionalFieldOf("block_nether",true).forGetter(g->g.blockNether),
+        Codec.BOOL.optionalFieldOf("stone_free",false).forGetter(g->g.stoneFree)
     ).apply(i,StrategicGenerator::new));
     private static final BlockState AIR=Blocks.AIR.defaultBlockState(), STONE=Blocks.STONE.defaultBlockState(),
         DEEP=Blocks.DEEPSLATE.defaultBlockState(), BEDROCK=Blocks.BEDROCK.defaultBlockState(),
         WATER=Blocks.WATER.defaultBlockState(), DIRT=Blocks.DIRT.defaultBlockState(), GRASS=Blocks.GRASS_BLOCK.defaultBlockState(),
         SAND=Blocks.SAND.defaultBlockState(), SANDSTONE=Blocks.SANDSTONE.defaultBlockState(),
         GRAVEL=Blocks.GRAVEL.defaultBlockState(), BASALT=Blocks.BASALT.defaultBlockState();
-    private static final EnumSet<Heightmap.Types> WG_MAPS=EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG,Heightmap.Types.OCEAN_FLOOR_WG);
+    private static final EnumSet<Heightmap.Types> WG_MAPS=EnumSet.allOf(Heightmap.Types.class);
     private final Terrain terrain;
     private final int richness;
-    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether;
+    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
     private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256];}
     private static final ThreadLocal<Scratch> SCRATCH=ThreadLocal.withInitial(Scratch::new);
-    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether){
+    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree){
         super(source);
         if(!(source instanceof ProvinceBiomeSource p))throw new IllegalArgumentException("bruzterrain:strategic requires bruzterrain:regional biome_source");
-        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;
+        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;
+        if(stoneFree&&vanillaFeatures)throw new IllegalArgumentException("stone_free is incompatible with vanilla_features");
     }
     public Terrain terrain(){return terrain;}
     public boolean blocks(ResourceLocation dimension){return (blockEnd&&dimension.equals(Level.END.location()))||(blockNether&&dimension.equals(Level.NETHER.location()));}
@@ -63,7 +65,15 @@ public final class StrategicGenerator extends ChunkGenerator {
     @Override public int getMinY(){return Terrain.MIN_Y;}
     @Override public int getGenDepth(){return 384;}
     @Override public int getSpawnHeight(LevelHeightAccessor height){return 69;}
-    private static BlockState base(int y,int h,Terrain.Land land){
+    private BlockState base(int y,int h,Terrain.Land land){
+        if(stoneFree){
+            if(y==Terrain.MIN_Y)return BEDROCK;
+            if(y>h)return y<=Terrain.SEA?WATER:AIR;
+            if(y<h-3)return AIR;
+            // Solid, non-falling surface shell; underground ore bodies remain exposed.
+            if(land==Terrain.Land.OCEAN||land==Terrain.Land.RIVER||land==Terrain.Land.BEACH||land==Terrain.Land.DESERT)return Blocks.CLAY.defaultBlockState();
+            return y==h?GRASS:DIRT;
+        }
         if(y==Terrain.MIN_Y)return BEDROCK;
         if(y>h)return y<=Terrain.SEA?WATER:AIR;
         if(y>=h-3){
@@ -89,8 +99,9 @@ public final class StrategicGenerator extends ChunkGenerator {
             if(top<Terrain.MIN_Y||bottom>Math.max(max,Terrain.SEA))continue;
             LevelChunkSection old=sections[si];
             BlockState uniform=null;
-            if(bottom>Terrain.MIN_Y&&top<min-3&&(top<0||bottom>=0))uniform=top<0?DEEP:STONE;
+            if(bottom>Terrain.MIN_Y&&top<min-3&&(top<0||bottom>=0))uniform=stoneFree?AIR:top<0?DEEP:STONE;
             else if(bottom>max&&top<=Terrain.SEA)uniform=WATER;
+            if(uniform==AIR&&old.hasOnlyAir())continue;
             if(bulk&&uniform!=null&&old.hasOnlyAir()){
                 // New singleton palette, preserve the biome container, never share writable block storage.
                 LevelChunkSection filled=new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY,uniform,PalettedContainer.Strategy.SECTION_STATES),old.getBiomes());
@@ -106,13 +117,15 @@ public final class StrategicGenerator extends ChunkGenerator {
             } finally {old.release();}
         }
         var blocks=oreBlocks();
+        BlockPos.MutableBlockPos orePos=new BlockPos.MutableBlockPos();
         Deposits.generate(terrain,cx,cz,richness,(ore,x,y,z)->{
             int si=chunk.getSectionIndex(y);
             if(si<0||si>=sections.length||y>=s.h[z*16+x]-4)return;
             LevelChunkSection section=sections[si];BlockState prev=section.getBlockState(x,y&15,z);
-            if(prev!=STONE&&prev!=DEEP)return;
+            if(stoneFree){if(!prev.isAir()||ore==Deposits.Ore.LAVA)return;}else if(prev!=STONE&&prev!=DEEP)return;
             OrePair pair=blocks.get(ore);if(pair==null)return;
-            section.setBlockState(x,y&15,z,y<0?pair.deep():pair.normal());
+            // Standard chunk write for luminous ores and fluid/light bookkeeping.
+            chunk.setBlockState(orePos.set(cx*16+x,y,cz*16+z),y<0?pair.deep():pair.normal(),false);
         });
         Heightmap.primeHeightmaps(chunk,WG_MAPS);
         return CompletableFuture.completedFuture(chunk);
@@ -150,7 +163,7 @@ public final class StrategicGenerator extends ChunkGenerator {
             net.minecraft.util.RandomSource.create(terrain.hash(center.x,center.z,0x6f42L)));
     }
     @Override public void applyBiomeDecoration(WorldGenLevel world,ChunkAccess chunk,StructureManager structures){
-        if(vanillaFeatures){super.applyBiomeDecoration(world,chunk,structures);return;}
+        if(vanillaFeatures){super.applyBiomeDecoration(world,chunk,structures);Heightmap.primeHeightmaps(chunk,WG_MAPS);return;}
         int cx=chunk.getPos().x,cz=chunk.getPos().z,wx=cx*16,wz=cz*16;
         long hash=terrain.hash(cx,cz,0xabcdeL);
         var center=terrain.column(wx+8,wz+8);
@@ -193,6 +206,7 @@ public final class StrategicGenerator extends ChunkGenerator {
                 if(chunk.getBlockState(pos.east()).isAir()&&chunk.getBlockState(pos.west()).isAir()&&chunk.getBlockState(pos.north()).isAir()&&chunk.getBlockState(pos.south()).isAir())chunk.setBlockState(pos,Blocks.CACTUS.defaultBlockState(),false);
             }
         }
+        Heightmap.primeHeightmaps(chunk,WG_MAPS);
     }
     @Override public int getBaseHeight(int x,int z,Heightmap.Types type,LevelHeightAccessor height,RandomState random){
         var c=terrain.column(x,z);int h=Math.min(height.getMaxBuildHeight()-1,Math.max(c.height(),Terrain.SEA));
@@ -205,6 +219,6 @@ public final class StrategicGenerator extends ChunkGenerator {
         return new NoiseColumn(min,states);
     }
     @Override public void addDebugScreenInfo(List<String> lines,RandomState random,BlockPos pos){
-        var c=terrain.column(pos.getX(),pos.getZ());lines.add("BruzTerrain v1: "+c.land()+" / "+terrain.province(pos.getX(),pos.getZ())+" / Y"+c.height());
+        var c=terrain.column(pos.getX(),pos.getZ());lines.add("BruzTerrain v"+terrain.version()+(stoneFree?" [stone-free]":"")+": "+c.land()+" / "+terrain.province(pos.getX(),pos.getZ())+" / Y"+c.height());
     }
 }

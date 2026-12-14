@@ -12,6 +12,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -24,7 +26,12 @@ public final class BruzTerrain {
     public BruzTerrain(IEventBus modBus){
         GENERATORS.register(modBus);BIOMES.register(modBus);
         NeoForge.EVENT_BUS.addListener(this::travel);NeoForge.EVENT_BUS.addListener(this::commands);
+        NeoForge.EVENT_BUS.addListener(this::started);NeoForge.EVENT_BUS.addListener(this::stopping);
     }
+    private void started(ServerStartedEvent event){
+        if(event.getServer().overworld().getChunkSource().getGenerator() instanceof StrategicGenerator)DhCompatibility.useChunksOnly();
+    }
+    private void stopping(ServerStoppingEvent event){DhCompatibility.restore();}
     private void travel(EntityTravelToDimensionEvent event){
         if(event.getEntity().level() instanceof ServerLevel level && level.getServer().overworld().getChunkSource().getGenerator() instanceof StrategicGenerator g && g.blocks(event.getDimension().location()))event.setCanceled(true);
     }

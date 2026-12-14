@@ -16,6 +16,7 @@ public final class ProvinceBiomeSource extends BiomeSource {
     public static final MapCodec<ProvinceBiomeSource> CODEC=RecordCodecBuilder.mapCodec(i->i.group(
         Codec.LONG.fieldOf("terrain_seed").forGetter(s->s.terrain.seed()),
         Codec.intRange(512,8192).optionalFieldOf("region_scale",2048).forGetter(s->s.terrain.scale()),
+        Codec.intRange(1,2).optionalFieldOf("terrain_version",1).forGetter(s->s.terrain.version()),
         Biome.CODEC.listOf().fieldOf("biomes").forGetter(s->s.biomes)
     ).apply(i,ProvinceBiomeSource::new));
     final Terrain terrain;
@@ -27,9 +28,9 @@ public final class ProvinceBiomeSource extends BiomeSource {
         final Object[] values=new Object[16];
     }
     private static final ThreadLocal<Cache> CACHE=ThreadLocal.withInitial(Cache::new);
-    public ProvinceBiomeSource(long seed,int scale,List<Holder<Biome>> biomes){
+    public ProvinceBiomeSource(long seed,int scale,int version,List<Holder<Biome>> biomes){
         if(biomes.size()!=Terrain.Land.values().length)throw new IllegalArgumentException("BruzTerrain requires 8 biome holders in documented order");
-        this.biomes=List.copyOf(biomes);terrain=new Terrain(seed,scale);
+        this.biomes=List.copyOf(biomes);terrain=new Terrain(seed,scale,version);
     }
     @Override protected MapCodec<? extends BiomeSource> codec(){return CODEC;}
     @Override protected Stream<Holder<Biome>> collectPossibleBiomes(){return biomes.stream().distinct();}

@@ -2,6 +2,8 @@
   "replace": false,
   "values": [
     "bruzterrain:strategic",
-    "bruzterrain:strategic_nether"
+    "bruzterrain:strategic_nether",
+    "bruzterrain:stone_free",
+    "bruzterrain:vanilla"
   ]
 }

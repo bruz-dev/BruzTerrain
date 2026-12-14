@@ -33,6 +33,7 @@ public final class CoreTest {
             maxSlope=Math.max(maxSlope,Math.abs(c.height()-t.column(x+1,z).height()));
             distribution.merge(c.land(),1,Integer::sum);provs.merge(t.province(x,z),1,Integer::sum);
         }
+        require(distribution.getOrDefault(Terrain.Land.OCEAN,0)>25000,"major oceans");require(distribution.getOrDefault(Terrain.Land.MOUNTAIN,0)>3000,"mountain variety");require(new Terrain(783219401L,2048,1).column(-192,-192).height()==68,"legacy format preserved");
         require(different>75000,"seeds differ");require(maxSlope<=4,"no sharp one-block cliffs in model");require(distribution.size()>=7,"terrain variety");require(provs.size()==6,"province variety");
         for(int i=0;i<600;i++){
             int cx=rand.nextInt(-1000,1000),cz=rand.nextInt(-1000,1000);int[] hs=new int[256];Terrain.Land[] ls=new Terrain.Land[256];t.fillChunk(cx,cz,hs,ls);

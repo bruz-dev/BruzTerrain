@@ -1,0 +1,53 @@
+{
+  "dimensions": {
+    "minecraft:overworld": {
+      "type": "minecraft:overworld",
+      "generator": {
+        "type": "bruzterrain:strategic",
+        "biome_source": {
+          "type": "bruzterrain:regional",
+          "terrain_seed": 783219401,
+          "region_scale": 2048,
+          "biomes": [
+            "minecraft:plains",
+            "minecraft:forest",
+            "minecraft:desert",
+            "minecraft:windswept_hills",
+            "minecraft:ocean",
+            "minecraft:river",
+            "minecraft:beach",
+            "minecraft:badlands"
+          ],
+          "terrain_version": 2
+        },
+        "regional_richness": 4,
+        "bulk_sections": true,
+        "vanilla_features": false,
+        "block_end": true,
+        "block_nether": true,
+        "populate_animals": true
+      }
+    },
+    "minecraft:the_nether": {
+      "type": "minecraft:the_nether",
+      "generator": {
+        "type": "minecraft:noise",
+        "settings": "minecraft:nether",
+        "biome_source": {
+          "type": "minecraft:multi_noise",
+          "preset": "minecraft:nether"
+        }
+      }
+    },
+    "minecraft:the_end": {
+      "type": "minecraft:the_end",
+      "generator": {
+        "type": "minecraft:noise",
+        "settings": "minecraft:end",
+        "biome_source": {
+          "type": "minecraft:the_end"
+        }
+      }
+    }
+  }
+}

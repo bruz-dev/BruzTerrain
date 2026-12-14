@@ -14,7 +14,7 @@ Minecraft **1.21.1**, NeoForge **21.1.268**, Java **21**. Strategic industrial t
 
 ## Terrain
 
-- Full -64..319 build range; sea level 63; safe, flat origin. Broad gently rolling plains, coherent relief, forests, beaches, deserts, rivers, seas and volcanic ridges. No procedural caves, aquifers, structure starts/references or vanilla placed features by default.
+- Full -64..319 build range; sea level 63; safe rolling origin. Rolling plains, hills, continental oceans, coherent relief, forests, beaches, deserts, rivers, seas and volcanic ridges. No procedural caves, aquifers, structure starts/references or vanilla placed features by default.
 - Deterministic 2D value noise, direct singleton section palettes for solid interiors, no work for empty upper sections, one bounded scratch buffer and quart-biome cache per generation thread. Uses vanilla scheduler, standard biome holders, heightmaps and lighting, ordinary chunk save formats. No new executors or mixins.
 - Six independent geological provinces; ordinary deposits everywhere, richer/larger bodies in preferred regions. Vanilla ores, Create zinc if installed, deep ancient debris, quartz, glowstone, clay, gravel, magma, soul sand and sealed lava pockets. Deposits are physical, not COE hidden reservoirs. No block-entity placements during terrain generation.
 - Cheap local trees, plants, cactus and sugar cane, no cross-chunk writes; normal initial animal spawning can be disabled. Trees use persistent leaves (intentional; clear manually). Standard biome spawn tables and subsequent mob spawning remain intact.
@@ -53,3 +53,9 @@ Run `scripts/core-test.sh` or `scripts/core-test.bat` for the dependency-free Ja
 - `extras`: optional progression and industrial datapacks
 - `scripts`: build, test, custom preset, modpack inventory/audit
 - `docs`: compatibility, limitations, test plan, design notes and actual test results
+
+## Terrain v2
+
+New Normal worlds (`minecraft:normal`) and strategic presets use the new geography; select `bruzterrain:vanilla` for the original Minecraft generator. Existing worlds without `terrain_version` retain v1 geography. Create a new world for v2, and use a new DH cache. `bruzterrain:stone_free` removes normal underground stone/deepslate and retains the surface shell and exposed deposits (no lava deposits or initial animals). It is a debug preset, not a survival world. `stone_free` cannot be combined with vanilla_features. The custom seed script supports `--stone-free`; continue selecting the named strategic preset when using that script.
+
+Distant Horizons 3.4.x: select **Chunks Only** under Distant Generator Plan and **Full** under chunk generation mode for real chunks. Approximate surface-first generation can show false oceans; see docs/DISTANT-HORIZONS.md. Existing cached LODs may need a reset. The core-only v2 benchmark in the authoring environment was 15,909 model chunks/sec; this is not Minecraft chunk throughput.

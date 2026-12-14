@@ -7,13 +7,16 @@ public final class Terrain {
     public enum Province { FERRIC, COPPER, CARBON, PRECIOUS, GEM, VOLCANIC }
     public record Column(int height, Land land) {}
     private final long seed;
-    private final int scale;
-    public Terrain(long seed, int scale) {
+    private final int scale, version;
+    public Terrain(long seed, int scale) { this(seed,scale,2); }
+    public Terrain(long seed, int scale,int version) {
         if(scale<512 || scale>8192) throw new IllegalArgumentException("region_scale must be 512..8192");
-        this.seed=seed; this.scale=scale;
+        if(version<1||version>2)throw new IllegalArgumentException("terrain_version must be 1 or 2");
+        this.seed=seed; this.scale=scale; this.version=version;
     }
     public long seed(){return seed;}
     public int scale(){return scale;}
+    public int version(){return version;}
     public static long mix(long v) {
         v=(v^(v>>>30))*0xbf58476d1ce4e5b9L;
         v=(v^(v>>>27))*0x94d049bb133111ebL;
@@ -33,6 +36,34 @@ public final class Terrain {
                 lerp(unit(hash(gx,gz+1,salt)),unit(hash(gx+1,gz+1,salt)),fx),fz);
     }
     public Column column(int x,int z){
+        if(version==1)return legacyColumn(x,z);
+        double d=Math.max(Math.abs((long)x),Math.abs((long)z));
+        double spawn=smooth((d-192)/576.0);
+        double continental=0.76*noise(x,z,scale*3,11)+0.24*noise(x,z,scale,17);
+        double relief=noise(x,z,scale,23);
+        double hills=noise(x,z,Math.max(96,scale/8),37);
+        double detail=noise(x,z,Math.max(32,scale/32),43);
+        double climate=noise(x,z,scale,41);
+        double inland=smooth((continental-0.43)/0.13);
+        double ocean=smooth((0.43-continental)/0.23);
+        double range=smooth((relief-0.52)/0.43)*inland;
+        double h=SEA+1+(continental-0.43)*30+inland*(20+(hills-0.5)*42+(detail-0.5)*16)-ocean*(72+8*hills);
+        h+=range*(90+55*hills+18*detail);
+        Land land=climate<0.30?Land.DESERT:climate>0.65?Land.FOREST:Land.PLAINS;
+        if(range>0.25)land=climate<0.22?Land.VOLCANIC:Land.MOUNTAIN;
+        double river=Math.abs(noise(x,z,Math.max(384,scale/2),53)-0.5);
+        double cut=(1-smooth(river/0.032))*inland*(1-smooth((h-96)/42));
+        h=lerp(h,SEA-9,cut);
+        if(cut>0.35&&h<SEA)land=Land.RIVER;
+        double start=68+smooth(d/96.0)*((hills-0.5)*12+(detail-0.5)*5+4);
+        h=lerp(start,h,spawn);
+        int height=Math.max(MIN_Y+8,Math.min(MAX_Y-16,(int)Math.floor(h)));
+        if(height<SEA)land=land==Land.RIVER&&continental>=0.43?Land.RIVER:Land.OCEAN;
+        else if(height<=SEA+2)land=Land.BEACH;
+        else if(spawn<0.5||land==Land.RIVER)land=Land.PLAINS;
+        return new Column(height,land);
+    }
+    private Column legacyColumn(int x,int z){
         double d=Math.max(Math.abs((long)x),Math.abs((long)z));
         double spawn=smooth((d-192)/384.0);
         if(spawn==0) return new Column(68,Land.PLAINS);
