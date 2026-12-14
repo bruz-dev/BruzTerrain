@@ -25,7 +25,8 @@
         "vanilla_features": false,
         "block_end": true,
         "block_nether": true,
-        "populate_animals": true
+        "populate_animals": true,
+        "caves": true
       }
     },
     "minecraft:the_nether": {

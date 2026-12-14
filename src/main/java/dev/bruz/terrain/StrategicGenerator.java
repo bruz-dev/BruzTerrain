@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.bruz.terrain.core.Deposits;
+import dev.bruz.terrain.core.Caves;
 import dev.bruz.terrain.core.Terrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
@@ -37,25 +38,26 @@ public final class StrategicGenerator extends ChunkGenerator {
         Codec.BOOL.optionalFieldOf("populate_animals",true).forGetter(g->g.populateAnimals),
         Codec.BOOL.optionalFieldOf("block_end",true).forGetter(g->g.blockEnd),
         Codec.BOOL.optionalFieldOf("block_nether",true).forGetter(g->g.blockNether),
-        Codec.BOOL.optionalFieldOf("stone_free",false).forGetter(g->g.stoneFree)
+        Codec.BOOL.optionalFieldOf("stone_free",false).forGetter(g->g.stoneFree),
+        Codec.BOOL.optionalFieldOf("caves",false).forGetter(g->g.caves)
     ).apply(i,StrategicGenerator::new));
     private static final BlockState AIR=Blocks.AIR.defaultBlockState(), STONE=Blocks.STONE.defaultBlockState(),
         DEEP=Blocks.DEEPSLATE.defaultBlockState(), BEDROCK=Blocks.BEDROCK.defaultBlockState(),
-        WATER=Blocks.WATER.defaultBlockState(), DIRT=Blocks.DIRT.defaultBlockState(), GRASS=Blocks.GRASS_BLOCK.defaultBlockState(),
+        WATER=Blocks.WATER.defaultBlockState(), LAVA=Blocks.LAVA.defaultBlockState(), CAVE_AIR=Blocks.CAVE_AIR.defaultBlockState(), DIRT=Blocks.DIRT.defaultBlockState(), GRASS=Blocks.GRASS_BLOCK.defaultBlockState(),
         SAND=Blocks.SAND.defaultBlockState(), SANDSTONE=Blocks.SANDSTONE.defaultBlockState(),
         GRAVEL=Blocks.GRAVEL.defaultBlockState(), BASALT=Blocks.BASALT.defaultBlockState();
     private static final EnumSet<Heightmap.Types> WG_MAPS=EnumSet.allOf(Heightmap.Types.class);
     private final Terrain terrain;
     private final int richness;
-    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree;
+    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree,caves;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
     private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256]; final int[] styles=new int[256];}
     private static final ThreadLocal<Scratch> SCRATCH=ThreadLocal.withInitial(Scratch::new);
-    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree){
+    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves){
         super(source);
         if(!(source instanceof ProvinceBiomeSource p))throw new IllegalArgumentException("bruzterrain:strategic requires bruzterrain:regional biome_source");
-        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;
+        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;
         if(stoneFree&&vanillaFeatures)throw new IllegalArgumentException("stone_free is incompatible with vanilla_features");
     }
     public Terrain terrain(){return terrain;}
@@ -156,9 +158,27 @@ public final class StrategicGenerator extends ChunkGenerator {
         }
         // The vanilla setter must see valid heightmaps before adding deposits.
         Heightmap.primeHeightmaps(chunk,WG_MAPS);
+        if(caves){
+            // Rasterize only the affected spans. Keep at least seven solid blocks above them.
+            // Standard chunk writes keep light sources and heightmap bookkeeping consistent.
+            BlockPos.MutableBlockPos cavePos=new BlockPos.MutableBlockPos();
+            Caves.chunk(terrain,cx,cz,(wx,wz,lo,hi,fluid,top)->{
+                int x=wx&15,z=wz&15;
+                int bottom=Math.max(lo,chunk.getMinBuildHeight()+1);
+                int roof=Math.min(Math.min(hi,Caves.roofLimit(s.h[z*16+x])),chunk.getMaxBuildHeight()-1);
+                for(int y=bottom;y<=roof;y++){
+                    LevelChunkSection section=sections[chunk.getSectionIndex(y)];
+                    BlockState prev=section.getBlockState(x,y&15,z);
+                    if(prev!=STONE&&prev!=DEEP)continue;
+                    chunk.setBlockState(cavePos.set(wx,y,wz),caveState(y,fluid,top),false);
+                }
+            });
+        }
         var blocks=oreBlocks();
         BlockPos.MutableBlockPos orePos=new BlockPos.MutableBlockPos();
         Deposits.generate(terrain,cx,cz,richness,(ore,x,y,z)->{
+            // The deep pools replace old scattered lava ore pockets in cave-enabled worlds.
+            if(caves&&ore==Deposits.Ore.LAVA)return;
             int si=chunk.getSectionIndex(y);
             if(si<0||si>=sections.length||y>=s.h[z*16+x]-4)return;
             LevelChunkSection section=sections[si];BlockState prev=section.getBlockState(x,y&15,z);
@@ -169,6 +189,13 @@ public final class StrategicGenerator extends ChunkGenerator {
         });
         Heightmap.primeHeightmaps(chunk,WG_MAPS);
         return CompletableFuture.completedFuture(chunk);
+    }
+    private static BlockState caveState(int y,int fluid,int top){
+        if(y<=top){
+            if(fluid==Caves.WATER)return WATER;
+            if(fluid==Caves.LAVA)return LAVA;
+        }
+        return CAVE_AIR;
     }
     private EnumMap<Deposits.Ore,OrePair> oreBlocks(){
         var cached=ores;if(cached!=null)return cached;
@@ -188,7 +215,7 @@ public final class StrategicGenerator extends ChunkGenerator {
     @Override public void validate(){if(vanillaFeatures)super.validate();}
     @Override public void buildSurface(WorldGenRegion region,StructureManager structures,RandomState random,ChunkAccess chunk){}
     @Override public void applyCarvers(WorldGenRegion region,long seed,RandomState random,BiomeManager biomes,StructureManager structures,ChunkAccess chunk,GenerationStep.Carving step){
-        // Deliberately skip vanilla cave and canyon carving for strategic terrain.
+        // Lightweight caves are already carved in fillFromNoise; skip vanilla 3D carving.
     }
     @Override public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structures,RandomState random,long seed){
         return ChunkGeneratorStructureState.createForFlat(random,seed,getBiomeSource(),java.util.stream.Stream.empty());
@@ -261,6 +288,16 @@ public final class StrategicGenerator extends ChunkGenerator {
         var c=terrain.column(x,z);int min=height.getMinBuildHeight();BlockState[] states=new BlockState[height.getHeight()];
         int style=columnStyle(x,z,c);
         for(int i=0;i<states.length;i++)states[i]=base(min+i,c.height(),c.land(),style);
+        if(caves){
+            // DH and other base-column consumers see the same geometry as real chunks.
+            Caves.column(terrain,x,z,(wx,wz,lo,hi,fluid,top)->{
+                int bottom=Math.max(lo,min+1),roof=Math.min(Math.min(hi,Caves.roofLimit(c.height())),min+states.length-1);
+                for(int y=bottom;y<=roof;y++){
+                    int index=y-min;
+                    if(states[index]==STONE||states[index]==DEEP)states[index]=caveState(y,fluid,top);
+                }
+            });
+        }
         return new NoiseColumn(min,states);
     }
     @Override public void addDebugScreenInfo(List<String> lines,RandomState random,BlockPos pos){
