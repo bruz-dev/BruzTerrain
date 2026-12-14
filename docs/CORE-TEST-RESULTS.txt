@@ -1,0 +1,6 @@
+PASS 2852273 assertions; largest sampled adjacent slope=3
+Terrain sample: {PLAINS=39902, FOREST=12940, DESERT=9354, MOUNTAIN=7459, OCEAN=11675, RIVER=2164, BEACH=15603, VOLCANIC=903}
+Province sample: {FERRIC=15205, COPPER=14655, CARBON=19041, PRECIOUS=16969, GEM=9263, VOLCANIC=24867}
+Core-only single-thread: 20,000 chunks in 0.994s = 20,129 model chunks/s (checksum d5dcd37c73e9812a)
+
+Static resource checks: JSON/metadata parsing, shaped recipe pattern/key checks, shapeless ingredient counts, custom preset archive round trip, audit script smoke test: PASS. Not a Minecraft registry/codec validation.

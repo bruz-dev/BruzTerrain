@@ -1,0 +1,55 @@
+# BruzTerrain 0.1.0-alpha — source release
+
+Minecraft **1.21.1**, NeoForge **21.1.268**, Java **21**. Strategic industrial terrain for BruzFactions / Create / Create Aeronautics. Independent of BruzFactions; no runtime dependency on KubeJS or Distant Horizons.
+
+**Status:** Java-only geography/deposit engine tested; Minecraft/NeoForge adapter source not dependency-compiled or run. This ZIP is not an installable mod and does not contain a JAR. Distant Horizons 3.4.1, Create 6.0.10 and the supplied full modpack have not been integration-tested. Read `docs/TESTING.md` before using a competitive server. This is an alpha source implementation, not a production-certified release.
+
+## Build and launch
+
+1. Install JDK 21 and Gradle 9.2.1 (or an MDG-compatible Gradle 8.14+). Set `JAVA_HOME`. Internet access is needed for first dependency resolution. Open this folder as a Gradle project, or run `gradle clean build`. Scripts: `scripts/build.bat` / `scripts/build.sh`. To create a standard wrapper locally: `gradle wrapper --gradle-version 9.2.1`. No wrapper binary is bundled.
+2. Run `gradle runServer` or `gradle runClient` for a disposable dev test; accept the EULA if prompted. Expected JAR after successful build: `build/libs/bruzterrain-0.1.0-alpha.jar`. Copy the JAR, not this project ZIP, to server and client `mods/`.
+3. Use a **NEW world**. In `server.properties` set `level-type=bruzterrain:strategic` (or `bruzterrain:strategic_nether` to keep Nether travel). On singleplayer choose BruzTerrain in World Type. Set `generate-structures=false` for a fully structure-free server. Overworld generator explicitly skips structures either way.
+4. For Overworld-only play copy `extras/bruzterrain-progression` (the folder containing `pack.mcmeta`) into the new world's `datapacks/` folder before first start. Optional `extras/bruzterrain-industrial` narrows oil biome eligibility and provides COE biome tags; verify installed mod assets before enabling. Do not install the extras on an unrelated world.
+5. Start on a disposable world. `/bruzterrain sample 0 0` should report `PLAINS Y=68`. Optional `/worldborder set 20000`. Keep normal simulation distance low during load tests. Follow `docs/DISTANT-HORIZONS.md` before enabling distant generation. 
+
+## Terrain
+
+- Full -64..319 build range; sea level 63; safe, flat origin. Broad gently rolling plains, coherent relief, forests, beaches, deserts, rivers, seas and volcanic ridges. No procedural caves, aquifers, structure starts/references or vanilla placed features by default.
+- Deterministic 2D value noise, direct singleton section palettes for solid interiors, no work for empty upper sections, one bounded scratch buffer and quart-biome cache per generation thread. Uses vanilla scheduler, standard biome holders, heightmaps and lighting, ordinary chunk save formats. No new executors or mixins.
+- Six independent geological provinces; ordinary deposits everywhere, richer/larger bodies in preferred regions. Vanilla ores, Create zinc if installed, deep ancient debris, quartz, glowstone, clay, gravel, magma, soul sand and sealed lava pockets. Deposits are physical, not COE hidden reservoirs. No block-entity placements during terrain generation.
+- Cheap local trees, plants, cactus and sugar cane, no cross-chunk writes; normal initial animal spawning can be disabled. Trees use persistent leaves (intentional; clear manually). Standard biome spawn tables and subsequent mob spawning remain intact.
+- Two vanilla dimension definitions remain registered for compatibility, while ordinary NeoForge travel to configured destinations is cancelled. Operator commands and mods bypassing travel events need separate testing; this is not a universal dimension firewall.
+- No economic tariffs, faction checks, trade gates or enforced ownership; geography works independently of political systems.
+
+## Configure before creating the world
+
+The terrain seed is an explicit serialized **terrain_seed**, not Minecraft's `level-seed`. This makes biome/terrain output deterministic even when a third-party LOD system uses an alternate RandomState. The bundled preset intentionally has a fixed seed (783219401). Choose a new secret terrain seed for competitive worlds; otherwise anyone with the source can predict ore positions.
+
+Run `python scripts/make-preset.py 815627193 --scale 2048 --richness 4 --output bruzterrain-custom.zip` and install that generated pack in the new world `datapacks/` directory before world creation. Use `level-type=bruzterrain:strategic`. Ensure it has higher priority than mod data and verify the selected preset in-game. The vanilla `level-seed` can be set to the same number for consistency but does not control terrain. Singleplayer custom seed: add the generated pack in the world creation datapack screen. Alternatively edit the preset JSON and rebuild before world creation. Never change seed, scale, or feature settings mid-world: seams or duplicate deposits result.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `terrain_seed` | 783219401 | signed 64-bit map seed |
+| `region_scale` | 2048 | geography / geology scale, 512..8192 |
+| `regional_richness` | 4 | extra deposit attempts in preferred province, 0..12 |
+| `bulk_sections` | true | singleton-palette fast path; false uses section writes |
+| `vanilla_features` | false | if true, vanilla/modded placed features replace cheap decoration; slower and may duplicate ores |
+| `populate_animals` | true | initial passive mob generation |
+| `block_end` | true | cancel ordinary travel to End |
+| `block_nether` | true | cancel ordinary travel to Nether |
+
+Script flags: `--safe-sections`, `--vanilla-features`, `--no-animals`, `--allow-nether`, `--allow-end`. Biome list order is plains, forest, desert, mountain, ocean, river, beach, volcanic. Keep exactly eight entries. Existing level.dat stores generator settings; changing the preset alone does not update an existing world.
+
+## Performance
+
+Run `scripts/core-test.sh` or `scripts/core-test.bat` for the dependency-free Java test and microbenchmark. Results from this environment: `docs/CORE-TEST-RESULTS.txt`. Model chunks are height/land samples plus deposit proposals hashed for verification; **not generated Minecraft chunks**. Actual throughput is limited by chunk lifecycle dependencies, palette writes, heightmaps, lighting, region serialization, compression, disk I/O, networking, mod hooks and DH LOD computation. No 1,000+ fully saved chunks/sec claim is made. See full benchmark plan.
+
+## Files
+
+- `src/main/java/dev/bruz/terrain/core/`: pure Java geography + geology
+- `StrategicGenerator.java`, `ProvinceBiomeSource.java`: Minecraft adapter
+- `BruzTerrain.java`: registration, dimension travel hook, diagnostic command
+- `src/main/resources`: world presets, mod metadata, translation
+- `extras`: optional progression and industrial datapacks
+- `scripts`: build, test, custom preset, modpack inventory/audit
+- `docs`: compatibility, limitations, test plan, design notes and actual test results

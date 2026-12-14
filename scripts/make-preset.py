@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Create a server datapack that overrides the shipped strategic world preset before world creation."""
+import argparse, json, pathlib, zipfile
+p=argparse.ArgumentParser(description=__doc__)
+p.add_argument('seed',type=int);p.add_argument('--scale',type=int,default=2048);p.add_argument('--richness',type=int,default=4)
+p.add_argument('--allow-nether',action='store_true');p.add_argument('--allow-end',action='store_true');p.add_argument('--safe-sections',action='store_true');p.add_argument('--vanilla-features',action='store_true');p.add_argument('--no-animals',action='store_true');p.add_argument('--output',type=pathlib.Path,default=pathlib.Path('bruzterrain-custom.zip'))
+a=p.parse_args()
+if not -(2**63)<=a.seed<2**63 or not 512<=a.scale<=8192 or not 0<=a.richness<=12:p.error('seed must be a signed long, scale 512..8192, richness 0..12')
+root=pathlib.Path(__file__).resolve().parents[1]
+path='data/bruzterrain/worldgen/world_preset/strategic.json'
+data=json.loads((root/'src/main/resources'/path).read_text());g=data['dimensions']['minecraft:overworld']['generator'];g['biome_source'].update(terrain_seed=a.seed,region_scale=a.scale);g.update(regional_richness=a.richness,bulk_sections=not a.safe_sections,vanilla_features=a.vanilla_features,populate_animals=not a.no_animals,block_end=not a.allow_end,block_nether=not a.allow_nether)
+with zipfile.ZipFile(a.output,'w',zipfile.ZIP_DEFLATED) as z:
+ z.writestr('pack.mcmeta',json.dumps({'pack':{'pack_format':48,'description':'BruzTerrain custom world settings'}}));z.writestr(path,json.dumps(data,indent=2))
+print(a.output)

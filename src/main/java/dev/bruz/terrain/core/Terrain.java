@@ -1,0 +1,81 @@
+package dev.bruz.terrain.core;
+
+/** Stateless, world-coordinate geography. All constants are part of terrain format v1. */
+public final class Terrain {
+    public static final int MIN_Y=-64, MAX_Y=319, SEA=63;
+    public enum Land { PLAINS, FOREST, DESERT, MOUNTAIN, OCEAN, RIVER, BEACH, VOLCANIC }
+    public enum Province { FERRIC, COPPER, CARBON, PRECIOUS, GEM, VOLCANIC }
+    public record Column(int height, Land land) {}
+    private final long seed;
+    private final int scale;
+    public Terrain(long seed, int scale) {
+        if(scale<512 || scale>8192) throw new IllegalArgumentException("region_scale must be 512..8192");
+        this.seed=seed; this.scale=scale;
+    }
+    public long seed(){return seed;}
+    public int scale(){return scale;}
+    public static long mix(long v) {
+        v=(v^(v>>>30))*0xbf58476d1ce4e5b9L;
+        v=(v^(v>>>27))*0x94d049bb133111ebL;
+        return v^(v>>>31);
+    }
+    public long hash(int x,int z,long salt) {
+        return mix(seed ^ (x*0x9e3779b97f4a7c15L) ^ (z*0xd1b54a32d192ed03L) ^ salt);
+    }
+    public static int bounded(long bits,int bound) { return (int)Long.remainderUnsigned(bits,bound); }
+    private static double unit(long n){return (n>>>11)*0x1.0p-53;}
+    private static double smooth(double v){v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);}
+    private static double lerp(double a,double b,double t){return a+(b-a)*t;}
+    private double noise(int x,int z,int step,long salt){
+        int gx=Math.floorDiv(x,step), gz=Math.floorDiv(z,step);
+        double fx=smooth(Math.floorMod(x,step)/(double)step), fz=smooth(Math.floorMod(z,step)/(double)step);
+        return lerp(lerp(unit(hash(gx,gz,salt)),unit(hash(gx+1,gz,salt)),fx),
+                lerp(unit(hash(gx,gz+1,salt)),unit(hash(gx+1,gz+1,salt)),fx),fz);
+    }
+    public Column column(int x,int z){
+        double d=Math.max(Math.abs((long)x),Math.abs((long)z));
+        double spawn=smooth((d-192)/384.0);
+        if(spawn==0) return new Column(68,Land.PLAINS);
+        double continental=noise(x,z,scale*2,11);
+        double relief=noise(x,z,scale,23);
+        double detail=noise(x,z,Math.max(64,scale/8),37);
+        double climate=noise(x,z,scale,41);
+        double river=Math.abs(noise(x,z,Math.max(256,scale/2),53)-0.5);
+        double h=68+(relief-0.5)*8+(detail-0.5)*2;
+        Land land=climate<0.30?Land.DESERT:climate>0.72?Land.FOREST:Land.PLAINS;
+        h-=smooth((0.24-continental)/0.16)*48;
+        double inland=smooth((continental-0.24)/0.12);
+        double range=smooth((relief-0.61)/0.33)*inland;
+        h+=range*(105+detail*50);
+        if(range>0.22)land=climate<0.18?Land.VOLCANIC:Land.MOUNTAIN;
+        double cut=(1-smooth(river/0.020))*inland*(1-smooth((h-85)/22));
+        if(cut>0){h=lerp(h,SEA-7,cut);if(h<SEA)land=Land.RIVER;}
+        h=lerp(68,h,spawn);
+        int height=(int)Math.floor(h);
+        if(height<SEA)land=land==Land.RIVER?Land.RIVER:Land.OCEAN;
+        else if(height<=SEA+2 && land!=Land.RIVER)land=Land.BEACH;
+        else if(land==Land.OCEAN||land==Land.RIVER)land=Land.PLAINS;
+        if(spawn<0.5 && height>SEA+2)land=Land.PLAINS;
+        return new Column(height,land);
+    }
+    /** Nearest deterministic jittered geological cell, independent of surface climate. */
+    public Province province(int x,int z){
+        int gx=Math.floorDiv(x,scale),gz=Math.floorDiv(z,scale);
+        long best=Long.MAX_VALUE; int bx=gx,bz=gz;
+        for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
+            int cx=gx+dx,cz=gz+dz;
+            long v=hash(cx,cz,71);
+            long px=(long)cx*scale+scale/4+bounded(v,scale/2);
+            long pz=(long)cz*scale+scale/4+bounded(mix(v),scale/2);
+            long ax=px-x,az=pz-z,dist=ax*ax+az*az;
+            if(dist<best){best=dist;bx=cx;bz=cz;}
+        }
+        return Province.values()[bounded(hash(bx,bz,89),Province.values().length)];
+    }
+    public void fillChunk(int chunkX,int chunkZ,int[] heights,Land[] lands){
+        if(heights.length<256||lands.length<256)throw new IllegalArgumentException("256 columns required");
+        for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+            Column c=column(chunkX*16+x,chunkZ*16+z);int i=z*16+x;heights[i]=c.height;lands[i]=c.land;
+        }
+    }
+}

@@ -1,0 +1,39 @@
+package dev.bruz.terrain;
+
+import com.mojang.serialization.MapCodec;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+@Mod(BruzTerrain.ID)
+public final class BruzTerrain {
+    public static final String ID="bruzterrain";
+    private static final DeferredRegister<MapCodec<? extends ChunkGenerator>> GENERATORS=DeferredRegister.create(Registries.CHUNK_GENERATOR,ID);
+    private static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOMES=DeferredRegister.create(Registries.BIOME_SOURCE,ID);
+    static { GENERATORS.register("strategic",()->StrategicGenerator.CODEC);BIOMES.register("regional",()->ProvinceBiomeSource.CODEC); }
+    public BruzTerrain(IEventBus modBus){
+        GENERATORS.register(modBus);BIOMES.register(modBus);
+        NeoForge.EVENT_BUS.addListener(this::travel);NeoForge.EVENT_BUS.addListener(this::commands);
+    }
+    private void travel(EntityTravelToDimensionEvent event){
+        if(event.getEntity().level() instanceof ServerLevel level && level.getServer().overworld().getChunkSource().getGenerator() instanceof StrategicGenerator g && g.blocks(event.getDimension().location()))event.setCanceled(true);
+    }
+    private void commands(RegisterCommandsEvent event){
+        event.getDispatcher().register(Commands.literal("bruzterrain").requires(s->s.hasPermission(2))
+            .then(Commands.literal("sample").then(Commands.argument("x",IntegerArgumentType.integer(-30000000,30000000)).then(Commands.argument("z",IntegerArgumentType.integer(-30000000,30000000)).executes(c->{
+                if(!(c.getSource().getLevel().getChunkSource().getGenerator() instanceof StrategicGenerator g)){c.getSource().sendFailure(Component.literal("Not a BruzTerrain dimension"));return 0;}
+                int x=IntegerArgumentType.getInteger(c,"x"),z=IntegerArgumentType.getInteger(c,"z");var t=g.terrain();var v=t.column(x,z);
+                c.getSource().sendSuccess(()->Component.literal(v.land()+" Y="+v.height()+", province="+t.province(x,z)),false);return 1;
+            })))));
+    }
+}

@@ -1,0 +1,14 @@
+# Distant Horizons 3.4.1 — intended compatibility path
+
+BruzTerrain registers a normal codec-backed ChunkGenerator and a BiomeSource, and produces actual vanilla-format chunks. It implements base columns/heights as well as the noise, surface, carving and feature stages. This avoids a second geometry implementation for LODs. It deliberately has no dependency on or patch of DH internals. There is no DH API direct-to-LOD adapter in this release. No exact DH 3.4.1 binary was available for testing.
+
+1. Install the identical DH 3.4.1 Minecraft 1.21.1 NeoForge build on server and clients. Start once on a disposable BruzTerrain world with distant generation OFF, and check the real terrain and LODs from visited chunks.
+2. Use DH's settings to choose **INTERNAL_SERVER** (real server-generated chunks) for first compatibility testing. Avoid the simulated FEATURES / SURFACE modes until parity is tested. Depending on version, the generated TOML uses `chunkGeneratorMode` or `distantGeneratorMode`; edit the existing key, do not paste duplicate TOML blocks. Confirm the mode in the actual installed version's config or GUI. Some versions label this Internal Server.
+3. Enable distant generation on server and client only after initial validation. Set a conservative worker/CPU load budget and restrict the generation radius to the intended world border. Avoid unlimited distant generation: it can saturate the CPU, allocate chunks outside political territory, and consume disk and bandwidth.
+4. On an empty test server, use DH command completion to check `/dh pregen` syntax. A documented example in earlier DH versions is `/dh pregen start overworld 0 0 256` (radius in chunks); verify the exact 3.4.1 syntax in your instance. INTERNAL_SERVER may generate and save chunks as well as LODs. Watch MSPT and pause if it spikes.
+5. Compare LOD terrain against actual chunks along rivers/coastlines and mountains, including negative coordinates. Build/demolish a structure, fly away, reconnect and verify DH eventually reflects the real changed terrain. Test moving Create Aeronautics contraptions separately; static terrain LOD compatibility does not imply moving physics constructs render in LODs.
+6. If chunk generation errors occur, use a **new** test world with `--safe-sections` preset. Test with DH only, then Lithium/ModernFix, then Sable/Create Aeronautics/other mods. If generated LODs disagree, back up DH database and use official DH cache reset procedures on the test world, rather than changing the terrain seed.
+
+Suggested production model: real-chunk pregeneration while server is empty, then LOD import/build and bounded on-demand distant generation. With a 20k × 20k world there are about 1.56 million real chunks; measure disk use on a 10k chunk sample before committing. No bypass of normal saving/lighting. No promise of zero lag or LOD parity until tested.
+
+Reference: https://gitlab.com/distant-horizons-team/distant-horizons/-/wikis/home
