@@ -32,6 +32,7 @@ public final class ProvinceBiomeSource extends BiomeSource {
         if(biomes.size()!=Terrain.Land.values().length)throw new IllegalArgumentException("BruzTerrain requires 8 biome holders in documented order");
         this.biomes=List.copyOf(biomes);terrain=new Terrain(seed,scale,version);
     }
+    List<String> biomeIds(){return biomes.stream().map(b->b.unwrapKey().orElseThrow().location().toString()).toList();}
     @Override protected MapCodec<? extends BiomeSource> codec(){return CODEC;}
     @Override protected Stream<Holder<Biome>> collectPossibleBiomes(){return biomes.stream().distinct();}
     @Override @SuppressWarnings("unchecked") public Holder<Biome> getNoiseBiome(int x,int y,int z,Climate.Sampler sampler){

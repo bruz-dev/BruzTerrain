@@ -19,6 +19,12 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -34,6 +40,10 @@ public final class BruzTerrain {
     public BruzTerrain(IEventBus modBus){
         GENERATORS.register(modBus);BIOMES.register(modBus);ITEMS.register(modBus);
         modBus.addListener(this::creativeTab);
+        modBus.addListener(PublicTerrainPayload::register);
+        NeoForge.EVENT_BUS.addListener(this::aboutToStart);
+        NeoForge.EVENT_BUS.addListener(this::stopped);
+        NeoForge.EVENT_BUS.addListener(this::playerLogin);
         NeoForge.EVENT_BUS.addListener(this::travel);NeoForge.EVENT_BUS.addListener(this::commands);
         NeoForge.EVENT_BUS.addListener(this::spawn);
         NeoForge.EVENT_BUS.addListener(this::started);NeoForge.EVENT_BUS.addListener(this::stopping);
@@ -50,6 +60,15 @@ public final class BruzTerrain {
             event.setCanceled(true);
         }
     }
+    private void aboutToStart(ServerAboutToStartEvent event){
+        WorldGeology.open(event.getServer().getWorldPath(LevelResource.ROOT));
+    }
+    private void stopped(ServerStoppedEvent event){WorldGeology.close();}
+    private void playerLogin(PlayerEvent.PlayerLoggedInEvent event){
+        if(!Boolean.getBoolean("bruzterrain.experimentalClientLods"))return;
+        if(event.getEntity() instanceof ServerPlayer player && player.serverLevel().getServer().overworld().getChunkSource().getGenerator() instanceof StrategicGenerator g && g.allowsPublicLods())
+            PacketDistributor.sendToPlayer(player,g.publicTerrain());
+    }
     private void started(ServerStartedEvent event){
         if(event.getServer().overworld().getChunkSource().getGenerator() instanceof StrategicGenerator)DhCompatibility.useChunksOnly();
     }
@@ -62,7 +81,7 @@ public final class BruzTerrain {
             .then(Commands.literal("sample").then(Commands.argument("x",IntegerArgumentType.integer(-30000000,30000000)).then(Commands.argument("z",IntegerArgumentType.integer(-30000000,30000000)).executes(c->{
                 if(!(c.getSource().getLevel().getChunkSource().getGenerator() instanceof StrategicGenerator g)){c.getSource().sendFailure(Component.literal("Not a BruzTerrain dimension"));return 0;}
                 int x=IntegerArgumentType.getInteger(c,"x"),z=IntegerArgumentType.getInteger(c,"z");var t=g.terrain();var v=t.column(x,z);
-                c.getSource().sendSuccess(()->Component.literal(v.land()+" Y="+v.height()+", province="+t.province(x,z)),false);return 1;
+                c.getSource().sendSuccess(()->Component.literal(v.land()+" Y="+v.height()+", province="+g.geology().province(x,z)),false);return 1;
             })))));
     }
 }

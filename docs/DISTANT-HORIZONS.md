@@ -12,3 +12,5 @@ BruzTerrain registers a normal codec-backed ChunkGenerator and a BiomeSource, an
 Suggested production model: real-chunk pregeneration while server is empty, then LOD import/build and bounded on-demand distant generation. With a 20k × 20k world there are about 1.56 million real chunks; measure disk use on a 10k chunk sample before committing. No bypass of normal saving/lighting. No promise of zero lag or LOD parity until tested.
 
 Reference: https://gitlab.com/distant-horizons-team/distant-horizons/-/wikis/home
+
+Private geology and experimental surface-only local generation: see `CLIENT-LODS.md`. Standard DH server streaming remains the default.

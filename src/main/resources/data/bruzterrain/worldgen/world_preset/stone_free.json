@@ -29,7 +29,8 @@
         "stone_free": true,
         "caves": false,
         "ore_profile": 2,
-        "cave_profile": 2
+        "cave_profile": 2,
+        "private_geology": true
       }
     },
     "minecraft:the_nether": {

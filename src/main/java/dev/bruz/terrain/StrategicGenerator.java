@@ -42,7 +42,8 @@ public final class StrategicGenerator extends ChunkGenerator {
         Codec.BOOL.optionalFieldOf("stone_free",false).forGetter(g->g.stoneFree),
         Codec.BOOL.optionalFieldOf("caves",false).forGetter(g->g.caves),
         Codec.intRange(1,2).optionalFieldOf("ore_profile",1).forGetter(g->g.oreProfile),
-        Codec.intRange(1,2).optionalFieldOf("cave_profile",1).forGetter(g->g.caveProfile)
+        Codec.intRange(1,2).optionalFieldOf("cave_profile",1).forGetter(g->g.caveProfile),
+        Codec.BOOL.optionalFieldOf("private_geology",false).forGetter(g->g.privateGeology)
     ).apply(i,StrategicGenerator::new));
     private static final BlockState AIR=Blocks.AIR.defaultBlockState(), STONE=Blocks.STONE.defaultBlockState(),
         DEEP=Blocks.DEEPSLATE.defaultBlockState(), BEDROCK=Blocks.BEDROCK.defaultBlockState(),
@@ -52,7 +53,8 @@ public final class StrategicGenerator extends ChunkGenerator {
     private static final EnumSet<Heightmap.Types> WG_MAPS=EnumSet.allOf(Heightmap.Types.class);
     private final Terrain terrain;
     private final int richness,oreProfile,caveProfile;
-    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree,caves;
+    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree,caves,privateGeology;
+    private volatile Terrain privateDeposits;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
     private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256]; final int[] styles=new int[256]; final java.util.BitSet caveFloors=new java.util.BitSet(128*256),caveCeilings=new java.util.BitSet(128*256);}
@@ -75,13 +77,21 @@ public final class StrategicGenerator extends ChunkGenerator {
         long lap(){long now=System.nanoTime(),delta=now-previous;previous=now;return delta;}
     }
     private static final jdk.jfr.EventType GENERATION_EVENT=jdk.jfr.EventType.getEventType(GenerationEvent.class);
-    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile,int caveProfile){
+    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile,int caveProfile,boolean privateGeology){
         super(source);
         if(!(source instanceof ProvinceBiomeSource p))throw new IllegalArgumentException("bruzterrain:strategic requires bruzterrain:regional biome_source");
-        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;this.oreProfile=oreProfile;this.caveProfile=caveProfile;
+        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;this.oreProfile=oreProfile;this.caveProfile=caveProfile;this.privateGeology=privateGeology;
         if(stoneFree&&vanillaFeatures)throw new IllegalArgumentException("stone_free is incompatible with vanilla_features");
     }
     public Terrain terrain(){return terrain;}
+    Terrain geology(){
+        if(!privateGeology)return terrain;
+        var current=privateDeposits;
+        if(current==null){current=new Terrain(WorldGeology.seed(),terrain.scale(),terrain.version());privateDeposits=current;}
+        return current;
+    }
+    boolean allowsPublicLods(){return privateGeology&&!stoneFree&&!vanillaFeatures;}
+    PublicTerrainPayload publicTerrain(){return new PublicTerrainPayload(terrain.seed(),terrain.scale(),terrain.version(),((ProvinceBiomeSource)getBiomeSource()).biomeIds());}
     public boolean blocks(ResourceLocation dimension){return (blockEnd&&dimension.equals(Level.END.location()))||(blockNether&&dimension.equals(Level.NETHER.location()));}
     @Override protected MapCodec<? extends ChunkGenerator> codec(){return CODEC;}
     @Override public int getSeaLevel(){return Terrain.SEA;}
@@ -229,7 +239,7 @@ public final class StrategicGenerator extends ChunkGenerator {
         if(event!=null)event.caveCarving=event.lap();
         var blocks=oreBlocks();
         BlockPos.MutableBlockPos orePos=new BlockPos.MutableBlockPos();
-        Deposits.generate(terrain,cx,cz,richness,oreProfile,(ore,x,y,z)->{
+        Deposits.generate(geology(),cx,cz,richness,oreProfile,(ore,x,y,z)->{
             // The deep pools replace old scattered lava ore pockets in cave-enabled worlds.
             if(caves&&ore==Deposits.Ore.LAVA)return;
             int si=chunk.getSectionIndex(y);
@@ -301,7 +311,7 @@ public final class StrategicGenerator extends ChunkGenerator {
     void survey(net.minecraft.world.entity.player.Player player){
         // Match the exact chunk-center province used by Deposits.generate.
         var chunk=player.chunkPosition();
-        var province=terrain.province(chunk.getMiddleBlockX(),chunk.getMiddleBlockZ());
+        var province=geology().province(chunk.getMiddleBlockX(),chunk.getMiddleBlockZ());
         var blocks=oreBlocks();
         record Resource(Deposits.Ore ore,Deposits.Frequency frequency){}
         var resources=new java.util.ArrayList<Resource>();
@@ -425,6 +435,6 @@ public final class StrategicGenerator extends ChunkGenerator {
         return new NoiseColumn(min,states);
     }
     @Override public void addDebugScreenInfo(List<String> lines,RandomState random,BlockPos pos){
-        var c=terrain.column(pos.getX(),pos.getZ());lines.add("BruzTerrain v"+terrain.version()+(stoneFree?" [stone-free]":"")+": "+c.land()+" / "+terrain.province(pos.getX(),pos.getZ())+" / Y"+c.height());
+        var c=terrain.column(pos.getX(),pos.getZ());lines.add("BruzTerrain v"+terrain.version()+(stoneFree?" [stone-free]":"")+": "+c.land()+" / "+"geology: use surveyor"+" / Y"+c.height());
     }
 }
