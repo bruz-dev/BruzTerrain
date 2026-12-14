@@ -8,10 +8,10 @@ public final class Terrain {
     public record Column(int height, Land land) {}
     private final long seed;
     private final int scale, version;
-    public Terrain(long seed, int scale) { this(seed,scale,4); }
+    public Terrain(long seed, int scale) { this(seed,scale,5); }
     public Terrain(long seed, int scale,int version) {
         if(scale<512 || scale>8192) throw new IllegalArgumentException("region_scale must be 512..8192");
-        if(version<1||version>4)throw new IllegalArgumentException("terrain_version must be 1..4");
+        if(version<1||version>5)throw new IllegalArgumentException("terrain_version must be 1..5");
         this.seed=seed; this.scale=scale; this.version=version;
     }
     public long seed(){return seed;}
@@ -39,6 +39,7 @@ public final class Terrain {
         if(version==1)return legacyColumn(x,z);
         if(version==3)return battlefieldColumn(x,z);
         if(version==4)return wallColumn(x,z);
+        if(version==5)return Landscape.sample(this,x,z);
         double d=Math.max(Math.abs((long)x),Math.abs((long)z));
         double spawn=smooth((d-192)/576.0);
         double continental=0.76*noise(x,z,scale*3,11)+0.24*noise(x,z,scale,17);

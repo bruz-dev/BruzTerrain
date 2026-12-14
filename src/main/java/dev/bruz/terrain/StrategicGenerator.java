@@ -50,7 +50,7 @@ public final class StrategicGenerator extends ChunkGenerator {
     private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
-    private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256];}
+    private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256]; final int[] styles=new int[256];}
     private static final ThreadLocal<Scratch> SCRATCH=ThreadLocal.withInitial(Scratch::new);
     public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree){
         super(source);
@@ -65,7 +65,21 @@ public final class StrategicGenerator extends ChunkGenerator {
     @Override public int getMinY(){return Terrain.MIN_Y;}
     @Override public int getGenDepth(){return 384;}
     @Override public int getSpawnHeight(LevelHeightAccessor height){return Math.max(height.getMinBuildHeight()+1,Math.min(height.getMaxBuildHeight()-2,terrain.column(0,0).height()+1));}
-    private BlockState base(int y,int h,Terrain.Land land){
+    // V5 materials derive from actual neighboring column heights, including across chunk edges.
+    private int mountainStyle(int h,int slope){
+        if(h>=245&&slope<=1)return 2;
+        return slope>=2||h>=210?1:0;
+    }
+    private int columnStyle(int x,int z,Terrain.Column c){
+        if(terrain.version()<5||c.land()!=Terrain.Land.MOUNTAIN||stoneFree)return 0;
+        int h=c.height(),slope=0;
+        slope=Math.max(slope,Math.abs(h-terrain.column(x-1,z).height()));
+        slope=Math.max(slope,Math.abs(h-terrain.column(x+1,z).height()));
+        slope=Math.max(slope,Math.abs(h-terrain.column(x,z-1).height()));
+        slope=Math.max(slope,Math.abs(h-terrain.column(x,z+1).height()));
+        return mountainStyle(h,slope);
+    }
+    private BlockState base(int y,int h,Terrain.Land land,int style){
         if(stoneFree){
             if(y==Terrain.MIN_Y)return BEDROCK;
             if(y>h)return y<=Terrain.SEA?WATER:AIR;
@@ -80,7 +94,7 @@ public final class StrategicGenerator extends ChunkGenerator {
             return switch(land){
                 case DESERT,BEACH -> y>=h-2?SAND:SANDSTONE;
                 case OCEAN,RIVER -> y==h?GRAVEL:STONE;
-                case MOUNTAIN -> h>(terrain.version()>=3?190:110)?STONE:y==h?GRASS:DIRT;
+                case MOUNTAIN -> terrain.version()>=5?(style==2?(y==h?Blocks.SNOW_BLOCK.defaultBlockState():STONE):style==1?STONE:y==h?GRASS:DIRT):h>(terrain.version()>=3?190:110)?STONE:y==h?GRASS:DIRT;
                 case VOLCANIC -> BASALT;
                 default -> y==h?GRASS:DIRT;
             };
@@ -91,6 +105,19 @@ public final class StrategicGenerator extends ChunkGenerator {
         // Already called on the scheduler's generation worker. Do not create another pool or block on it.
         Scratch s=SCRATCH.get();int cx=chunk.getPos().x,cz=chunk.getPos().z;
         terrain.fillChunk(cx,cz,s.h,s.l);
+        java.util.Arrays.fill(s.styles,0);
+        if(terrain.version()>=5&&!stoneFree){
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                int n=z*16+x,h=s.h[n],wx=cx*16+x,wz=cz*16+z;
+                if(s.l[n]!=Terrain.Land.MOUNTAIN)continue;
+                int dx0=x>0?s.h[n-1]:terrain.column(wx-1,wz).height();
+                int dx1=x<15?s.h[n+1]:terrain.column(wx+1,wz).height();
+                int dz0=z>0?s.h[n-16]:terrain.column(wx,wz-1).height();
+                int dz1=z<15?s.h[n+16]:terrain.column(wx,wz+1).height();
+                int slope=Math.max(Math.max(Math.abs(h-dx0),Math.abs(h-dx1)),Math.max(Math.abs(h-dz0),Math.abs(h-dz1)));
+                s.styles[n]=mountainStyle(h,slope);
+            }
+        }
         // Near initial spawn prefer the ordinary chunk setter and preserve section identity.
         boolean safeSpawn=Math.abs(cx)<=4&&Math.abs(cz)<=4;
         BlockPos.MutableBlockPos surfacePos=new BlockPos.MutableBlockPos();
@@ -108,7 +135,7 @@ public final class StrategicGenerator extends ChunkGenerator {
             if(safeSpawn){
                 for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                     int n=z*16+x;
-                    BlockState state=uniform==null?base(bottom+y,s.h[n],s.l[n]):uniform;
+                    BlockState state=uniform==null?base(bottom+y,s.h[n],s.l[n],s.styles[n]):uniform;
                     if(!state.isAir())chunk.setBlockState(surfacePos.set(cx*16+x,bottom+y,cz*16+z),state,false);
                 }
                 continue;
@@ -122,7 +149,7 @@ public final class StrategicGenerator extends ChunkGenerator {
             try{
                 for(int y=0;y<16;y++)for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                     int n=z*16+x;
-                    BlockState state=uniform==null?base(bottom+y,s.h[n],s.l[n]):uniform;
+                    BlockState state=uniform==null?base(bottom+y,s.h[n],s.l[n],s.styles[n]):uniform;
                     if(!state.isAir())old.setBlockState(x,y,z,state,false);
                 }
             } finally {old.release();}
@@ -192,11 +219,12 @@ public final class StrategicGenerator extends ChunkGenerator {
             if(!chunk.getBlockState(p.below()).is(Blocks.GRASS_BLOCK)||!chunk.getBlockState(p).isAir())continue;
             int height=4+Terrain.bounded(hash>>>24,terrain.version()>=3?5:3);
             boolean birch=Terrain.bounded(hash>>>32,4)==0;
-            var log=(birch?Blocks.BIRCH_LOG:Blocks.OAK_LOG).defaultBlockState();
-            var leaves=(birch?Blocks.BIRCH_LEAVES:Blocks.OAK_LEAVES).defaultBlockState().setValue(LeavesBlock.PERSISTENT,true);
+            boolean spruce=terrain.version()>=5&&c.land()==Terrain.Land.FOREST&&(y>112||Terrain.bounded(hash>>>17,5)==0);
+            var log=(spruce?Blocks.SPRUCE_LOG:birch?Blocks.BIRCH_LOG:Blocks.OAK_LOG).defaultBlockState();
+            var leaves=(spruce?Blocks.SPRUCE_LEAVES:birch?Blocks.BIRCH_LEAVES:Blocks.OAK_LEAVES).defaultBlockState().setValue(LeavesBlock.PERSISTENT,true);
             for(int dy=0;dy<height;dy++)if(chunk.getBlockState(p.above(dy)).isAir())chunk.setBlockState(p.above(dy),log,false);
-            for(int dy=height-2;dy<=height;dy++){
-                int r=dy==height?1:2;
+            for(int dy=height-(spruce?4:2);dy<=height;dy++){
+                int r=spruce?(dy==height?0:dy>=height-2?1:2):dy==height?1:2;
                 for(int dz=-r;dz<=r;dz++)for(int dx=-r;dx<=r;dx++){
                     if(Math.abs(dx)==r&&Math.abs(dz)==r&&r==2)continue;
                     var leaf=p.offset(dx,dy,dz);if(chunk.getBlockState(leaf).isAir())chunk.setBlockState(leaf,leaves,false);
@@ -225,12 +253,14 @@ public final class StrategicGenerator extends ChunkGenerator {
     }
     @Override public int getBaseHeight(int x,int z,Heightmap.Types type,LevelHeightAccessor height,RandomState random){
         var c=terrain.column(x,z);int h=Math.min(height.getMaxBuildHeight()-1,Math.max(c.height(),Terrain.SEA));
-        while(h>=height.getMinBuildHeight()&&!type.isOpaque().test(base(h,c.height(),c.land())))h--;
+        int style=columnStyle(x,z,c);
+        while(h>=height.getMinBuildHeight()&&!type.isOpaque().test(base(h,c.height(),c.land(),style)))h--;
         return h+1;
     }
     @Override public NoiseColumn getBaseColumn(int x,int z,LevelHeightAccessor height,RandomState random){
         var c=terrain.column(x,z);int min=height.getMinBuildHeight();BlockState[] states=new BlockState[height.getHeight()];
-        for(int i=0;i<states.length;i++)states[i]=base(min+i,c.height(),c.land());
+        int style=columnStyle(x,z,c);
+        for(int i=0;i<states.length;i++)states[i]=base(min+i,c.height(),c.land(),style);
         return new NoiseColumn(min,states);
     }
     @Override public void addDebugScreenInfo(List<String> lines,RandomState random,BlockPos pos){
