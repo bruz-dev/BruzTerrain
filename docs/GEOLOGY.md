@@ -1,6 +1,6 @@
 # Geological economy, profile 2
 
-Each chunk is assigned the same province as its center. Voronoi geological regions retain the existing scale (2048 blocks by default), independent of biome and terrain height. The surveyor and generation both call Deposits.frequency. Rates are in deposit attempts per fresh chunk, before placement, ore overlap, cave clipping and surface clipping.
+Each chunk is assigned the same province as its center. Voronoi geological regions use a separate `geology_scale` (512 blocks by default in new presets), independent of surface `region_scale`, biome and terrain height. A geological cell has nominal area 512² blocks (1024 chunks), one-sixteenth of the old 2048² scale; actual cells are irregular and adjacent cells of the same province may form larger contiguous resource districts. Existing saves without `geology_scale` (or with 0) retain the old terrain-linked scale. The server-private geology seed remains unchanged. `scripts/make-preset.py --geology-scale 256` selects smaller cells; allowed values are 128–8192 or 0 for legacy. The surveyor and generation both call Deposits.frequency. Rates are in deposit attempts per fresh chunk, before placement, ore overlap, cave clipping and surface clipping.
 
 | Resource | Preferred province | Home attempts | Elsewhere | Ratio |
 | --- | --- | ---: | ---: | ---: |

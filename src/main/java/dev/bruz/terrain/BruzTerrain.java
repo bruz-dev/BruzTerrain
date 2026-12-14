@@ -71,7 +71,7 @@ public final class BruzTerrain {
             .then(Commands.literal("sample").then(Commands.argument("x",IntegerArgumentType.integer(-30000000,30000000)).then(Commands.argument("z",IntegerArgumentType.integer(-30000000,30000000)).executes(c->{
                 if(!(c.getSource().getLevel().getChunkSource().getGenerator() instanceof StrategicGenerator g)){c.getSource().sendFailure(Component.literal("Not a BruzTerrain dimension"));return 0;}
                 int x=IntegerArgumentType.getInteger(c,"x"),z=IntegerArgumentType.getInteger(c,"z");var t=g.terrain();var v=t.column(x,z);
-                c.getSource().sendSuccess(()->Component.literal(v.land()+" Y="+v.height()+", province="+g.geology().province(x,z)),false);return 1;
+                c.getSource().sendSuccess(()->Component.literal(v.land()+" Y="+v.height()+", province="+g.geology().province(Math.floorDiv(x,16)*16+8,Math.floorDiv(z,16)*16+8)),false);return 1;
             })))));
     }
 }

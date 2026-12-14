@@ -7,15 +7,18 @@ public final class Terrain {
     public enum Province { FERRIC, COPPER, CARBON, PRECIOUS, GEM, VOLCANIC }
     public record Column(int height, Land land) {}
     private final long seed;
-    private final int scale, version;
+    private final int scale, version, geologyScale;
     public Terrain(long seed, int scale) { this(seed,scale,5); }
-    public Terrain(long seed, int scale,int version) {
+    public Terrain(long seed, int scale,int version) { this(seed,scale,version,scale); }
+    public Terrain(long seed,int scale,int version,int geologyScale) {
         if(scale<512 || scale>8192) throw new IllegalArgumentException("region_scale must be 512..8192");
         if(version<1||version>5)throw new IllegalArgumentException("terrain_version must be 1..5");
-        this.seed=seed; this.scale=scale; this.version=version;
+        if(geologyScale<128||geologyScale>8192)throw new IllegalArgumentException("geology_scale must be 128..8192");
+        this.seed=seed; this.scale=scale; this.version=version; this.geologyScale=geologyScale;
     }
     public long seed(){return seed;}
     public int scale(){return scale;}
+    public int geologyScale(){return geologyScale;}
     public int version(){return version;}
     public static long mix(long v) {
         v=(v^(v>>>30))*0xbf58476d1ce4e5b9L;
@@ -179,6 +182,7 @@ public final class Terrain {
     }
     /** Nearest deterministic jittered geological cell, independent of surface climate. */
     public Province province(int x,int z){
+        int scale=geologyScale;
         int gx=Math.floorDiv(x,scale),gz=Math.floorDiv(z,scale);
         long best=Long.MAX_VALUE; int bx=gx,bz=gz;
         for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){

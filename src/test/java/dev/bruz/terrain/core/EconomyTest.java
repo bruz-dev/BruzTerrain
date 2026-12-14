@@ -24,6 +24,19 @@ public final class EconomyTest {
                 check(primary.radius()==f.radius(),"comparable deposit size");checks++;
             }
         }
+        for(long seed:new long[]{783219401L,99L,-100L,42L}){
+            Terrain legacy=new Terrain(seed,2048,5),compact=new Terrain(seed,2048,5,512);
+            Terrain equivalent=new Terrain(seed,512,5),explicitLegacy=new Terrain(seed,2048,5,2048);
+            var types=java.util.EnumSet.noneOf(Terrain.Province.class);
+            int changed=0;
+            for(int z=-2048;z<2048;z+=64)for(int x=-2048;x<2048;x+=64){
+                check(legacy.column(x,z).equals(compact.column(x,z)),"geology does not affect terrain");checks++;
+                check(legacy.province(x,z)==explicitLegacy.province(x,z),"legacy province assignment");checks++;
+                check(compact.province(x,z)==equivalent.province(x,z),"compact province uses independent scale");checks++;
+                types.add(compact.province(x,z));if(compact.province(x,z)!=legacy.province(x,z))changed++;
+            }
+            check(types.size()==6&&changed>2048,"compact province diversity");checks++;
+        }
         System.out.println("PASS economy "+checks+" assertions; 2,040,000 deterministic attempt samples");
     }
 }

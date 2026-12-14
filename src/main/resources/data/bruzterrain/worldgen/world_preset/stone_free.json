@@ -30,7 +30,8 @@
         "caves": false,
         "ore_profile": 2,
         "cave_profile": 2,
-        "private_geology": true
+        "private_geology": true,
+        "geology_scale": 512
       }
     },
     "minecraft:the_nether": {

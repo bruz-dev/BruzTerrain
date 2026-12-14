@@ -43,7 +43,8 @@ public final class StrategicGenerator extends ChunkGenerator {
         Codec.BOOL.optionalFieldOf("caves",false).forGetter(g->g.caves),
         Codec.intRange(1,2).optionalFieldOf("ore_profile",1).forGetter(g->g.oreProfile),
         Codec.intRange(1,2).optionalFieldOf("cave_profile",1).forGetter(g->g.caveProfile),
-        Codec.BOOL.optionalFieldOf("private_geology",false).forGetter(g->g.privateGeology)
+        Codec.BOOL.optionalFieldOf("private_geology",false).forGetter(g->g.privateGeology),
+        Codec.intRange(0,8192).optionalFieldOf("geology_scale",0).forGetter(g->g.geologyScale)
     ).apply(i,StrategicGenerator::new));
     private static final BlockState AIR=Blocks.AIR.defaultBlockState(), STONE=Blocks.STONE.defaultBlockState(),
         DEEP=Blocks.DEEPSLATE.defaultBlockState(), BEDROCK=Blocks.BEDROCK.defaultBlockState(),
@@ -52,9 +53,9 @@ public final class StrategicGenerator extends ChunkGenerator {
         GRAVEL=Blocks.GRAVEL.defaultBlockState(), BASALT=Blocks.BASALT.defaultBlockState();
     private static final EnumSet<Heightmap.Types> WG_MAPS=EnumSet.allOf(Heightmap.Types.class);
     private final Terrain terrain;
-    private final int richness,oreProfile,caveProfile;
+    private final int richness,oreProfile,caveProfile,geologyScale;
     private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree,caves,privateGeology;
-    private volatile Terrain privateDeposits;
+    private volatile Terrain depositTerrain;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
     private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256]; final int[] styles=new int[256]; final java.util.BitSet caveFloors=new java.util.BitSet(128*256),caveCeilings=new java.util.BitSet(128*256);}
@@ -77,17 +78,23 @@ public final class StrategicGenerator extends ChunkGenerator {
         long lap(){long now=System.nanoTime(),delta=now-previous;previous=now;return delta;}
     }
     private static final jdk.jfr.EventType GENERATION_EVENT=jdk.jfr.EventType.getEventType(GenerationEvent.class);
-    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile,int caveProfile,boolean privateGeology){
+    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile,int caveProfile,boolean privateGeology,int geologyScale){
         super(source);
         if(!(source instanceof ProvinceBiomeSource p))throw new IllegalArgumentException("bruzterrain:strategic requires bruzterrain:regional biome_source");
         this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;this.oreProfile=oreProfile;this.caveProfile=caveProfile;this.privateGeology=privateGeology;
+        if(geologyScale!=0&&geologyScale<128)throw new IllegalArgumentException("geology_scale must be 0 (legacy) or 128..8192");
+        this.geologyScale=geologyScale;
         if(stoneFree&&vanillaFeatures)throw new IllegalArgumentException("stone_free is incompatible with vanilla_features");
     }
     public Terrain terrain(){return terrain;}
     Terrain geology(){
-        if(!privateGeology)return terrain;
-        var current=privateDeposits;
-        if(current==null){current=new Terrain(WorldGeology.seed(),terrain.scale(),terrain.version());privateDeposits=current;}
+        int scale=geologyScale==0?terrain.scale():geologyScale;
+        if(!privateGeology&&scale==terrain.geologyScale())return terrain;
+        var current=depositTerrain;
+        if(current==null){
+            current=new Terrain(privateGeology?WorldGeology.seed():terrain.seed(),terrain.scale(),terrain.version(),scale);
+            depositTerrain=current;
+        }
         return current;
     }
     public boolean blocks(ResourceLocation dimension){return (blockEnd&&dimension.equals(Level.END.location()))||(blockNether&&dimension.equals(Level.NETHER.location()));}
