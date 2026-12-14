@@ -203,23 +203,23 @@ public final class StrategicGenerator extends ChunkGenerator {
         var chunk=player.chunkPosition();
         var province=terrain.province(chunk.getMiddleBlockX(),chunk.getMiddleBlockZ());
         var blocks=oreBlocks();
-        var heading=net.minecraft.network.chat.Component.literal("Geological survey — "+province.name()+" province")
-            .withStyle(net.minecraft.ChatFormatting.GOLD);
-        player.sendSystemMessage(heading);
-        var message=net.minecraft.network.chat.Component.literal("Chance of ≥1 deposit attempt per fresh chunk | average attempts")
-            .withStyle(net.minecraft.ChatFormatting.GRAY);
-        for(int pass=0;pass<2;pass++)for(var ore:Deposits.Ore.values()){
-            if((ore.preferred==province)!=(pass==0)||!blocks.containsKey(ore)||ore==Deposits.Ore.LAVA&&(caves||stoneFree))continue;
-            var f=Deposits.frequency(ore,province,richness,oreProfile);
-            var color=pass==0?net.minecraft.ChatFormatting.GREEN:net.minecraft.ChatFormatting.WHITE;
-            message.append(net.minecraft.network.chat.Component.literal("\n").withStyle(net.minecraft.ChatFormatting.RESET));
-            message.append(blocks.get(ore).normal().getBlock().getName().copy().withStyle(color));
-            message.append(net.minecraft.network.chat.Component.literal(String.format(java.util.Locale.ROOT,
-                "  %.1f%% | %.2f",100*f.chance(),f.expected())).withStyle(color));
+        record Resource(Deposits.Ore ore,Deposits.Frequency frequency){}
+        var resources=new java.util.ArrayList<Resource>();
+        for(var ore:Deposits.Ore.values()){
+            if(!blocks.containsKey(ore)||ore==Deposits.Ore.LAVA&&(caves||stoneFree))continue;
+            resources.add(new Resource(ore,Deposits.frequency(ore,province,richness,oreProfile)));
         }
-        message.append(net.minecraft.network.chat.Component.literal("\nEstimates before terrain/cave clipping and overlap; not a scan of mined or existing ores.").withStyle(net.minecraft.ChatFormatting.GRAY));
-        if(vanillaFeatures)message.append(net.minecraft.network.chat.Component.literal("\nVanilla/modded feature ores are not included.").withStyle(net.minecraft.ChatFormatting.YELLOW));
-        player.sendSystemMessage(message);
+        // Equal chances (especially 100%) rank by deposit frequency, then enum order.
+        resources.sort(java.util.Comparator.<Resource>comparingDouble(r->r.frequency().chance())
+            .thenComparingDouble(r->r.frequency().expected()).reversed());
+        var message=net.minecraft.network.chat.Component.empty();
+        for(int i=0;i<Math.min(5,resources.size());i++){
+            var resource=resources.get(i);
+            if(i>0)message.append("\n");
+            message.append(blocks.get(resource.ore()).normal().getBlock().getName().copy());
+            message.append(String.format(java.util.Locale.ROOT,"  %.1f%%",100*resource.frequency().chance()));
+        }
+        if(!resources.isEmpty())player.sendSystemMessage(message);
     }
     private EnumMap<Deposits.Ore,OrePair> oreBlocks(){
         var cached=ores;if(cached!=null)return cached;

@@ -25,7 +25,7 @@ The integer part of the rate is guaranteed attempts and the fractional part is o
 
 ## Usage
 
-The Geological Surveyor has no built-in crafting recipe. Obtain it from the Tools & Utilities creative tab or use `/give @s bruzterrain:prospector` to test; right-click in air to survey. Reports are server-side and private, two-second cooldown, no durability consumption, no ore-coordinate or chunk scanning, and work in existing BruzTerrain worlds using their own serialized profile. The item uses its own survey-instrument model texture.
+The Geological Surveyor has no built-in crafting recipe. Obtain it from the Tools & Utilities creative tab or use `/give @s bruzterrain:prospector` to test; right-click in air to survey. The report lists only the five available resources with the highest chance of at least one deposit attempt per fresh chunk, as percentages (highest first; equal chances are ranked by expected frequency). Reports are server-side and private, two-second cooldown, no durability consumption, no ore-coordinate or chunk scanning, and work in existing BruzTerrain worlds using their own serialized profile. The item uses its own survey-instrument model texture.
 
 New worlds select ore_profile 2; old generator data defaults to 1. Changing existing generator data will not rewrite previously generated chunks. No automated migration. Use a fresh world for a fair economy.
 
