@@ -18,6 +18,7 @@ public final class CoreTest {
     }
     public static void main(String[] args)throws Exception{
         CaveTest.main(new String[0]);
+        OrganicCaveTest.main(new String[0]);
         EconomyTest.main(new String[0]);
         Terrain t=new Terrain(783219401L,2048),other=new Terrain(99L,2048);
         require(t.column(0,0).height()>Terrain.SEA+8,"safe spawn");

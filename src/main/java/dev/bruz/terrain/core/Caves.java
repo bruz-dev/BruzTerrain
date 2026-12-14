@@ -8,6 +8,12 @@ public final class Caves {
     private Caves(){}
     private static int pick(long h,int n){return Terrain.bounded(h,n);}
     public static int roofLimit(int surface){return surface-8;}
+    public static void chunk(Terrain t,int cx,int cz,int profile,Sink sink){
+        if(profile==2)OrganicCaves.chunk(t,cx,cz,sink);else chunk(t,cx,cz,sink);
+    }
+    public static void column(Terrain t,int x,int z,int profile,Sink sink){
+        if(profile==2)OrganicCaves.column(t,x,z,sink);else column(t,x,z,sink);
+    }
     public static void chunk(Terrain t,int cx,int cz,Sink sink){int x=cx*16,z=cz*16;raster(t,x,z,x+15,z+15,sink);}
     public static void column(Terrain t,int x,int z,Sink sink){raster(t,x,z,x,z,sink);}
     private static void raster(Terrain t,int x0,int z0,int x1,int z1,Sink sink){
