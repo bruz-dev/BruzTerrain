@@ -39,7 +39,8 @@ public final class StrategicGenerator extends ChunkGenerator {
         Codec.BOOL.optionalFieldOf("block_end",true).forGetter(g->g.blockEnd),
         Codec.BOOL.optionalFieldOf("block_nether",true).forGetter(g->g.blockNether),
         Codec.BOOL.optionalFieldOf("stone_free",false).forGetter(g->g.stoneFree),
-        Codec.BOOL.optionalFieldOf("caves",false).forGetter(g->g.caves)
+        Codec.BOOL.optionalFieldOf("caves",false).forGetter(g->g.caves),
+        Codec.intRange(1,2).optionalFieldOf("ore_profile",1).forGetter(g->g.oreProfile)
     ).apply(i,StrategicGenerator::new));
     private static final BlockState AIR=Blocks.AIR.defaultBlockState(), STONE=Blocks.STONE.defaultBlockState(),
         DEEP=Blocks.DEEPSLATE.defaultBlockState(), BEDROCK=Blocks.BEDROCK.defaultBlockState(),
@@ -48,16 +49,16 @@ public final class StrategicGenerator extends ChunkGenerator {
         GRAVEL=Blocks.GRAVEL.defaultBlockState(), BASALT=Blocks.BASALT.defaultBlockState();
     private static final EnumSet<Heightmap.Types> WG_MAPS=EnumSet.allOf(Heightmap.Types.class);
     private final Terrain terrain;
-    private final int richness;
+    private final int richness,oreProfile;
     private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree,caves;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
     private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256]; final int[] styles=new int[256];}
     private static final ThreadLocal<Scratch> SCRATCH=ThreadLocal.withInitial(Scratch::new);
-    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves){
+    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile){
         super(source);
         if(!(source instanceof ProvinceBiomeSource p))throw new IllegalArgumentException("bruzterrain:strategic requires bruzterrain:regional biome_source");
-        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;
+        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;this.oreProfile=oreProfile;
         if(stoneFree&&vanillaFeatures)throw new IllegalArgumentException("stone_free is incompatible with vanilla_features");
     }
     public Terrain terrain(){return terrain;}
@@ -176,7 +177,7 @@ public final class StrategicGenerator extends ChunkGenerator {
         }
         var blocks=oreBlocks();
         BlockPos.MutableBlockPos orePos=new BlockPos.MutableBlockPos();
-        Deposits.generate(terrain,cx,cz,richness,(ore,x,y,z)->{
+        Deposits.generate(terrain,cx,cz,richness,oreProfile,(ore,x,y,z)->{
             // The deep pools replace old scattered lava ore pockets in cave-enabled worlds.
             if(caves&&ore==Deposits.Ore.LAVA)return;
             int si=chunk.getSectionIndex(y);
@@ -196,6 +197,29 @@ public final class StrategicGenerator extends ChunkGenerator {
             if(fluid==Caves.LAVA)return LAVA;
         }
         return CAVE_AIR;
+    }
+    void survey(net.minecraft.world.entity.player.Player player){
+        // Match the exact chunk-center province used by Deposits.generate.
+        var chunk=player.chunkPosition();
+        var province=terrain.province(chunk.getMiddleBlockX(),chunk.getMiddleBlockZ());
+        var blocks=oreBlocks();
+        var heading=net.minecraft.network.chat.Component.literal("Geological survey — "+province.name()+" province")
+            .withStyle(net.minecraft.ChatFormatting.GOLD);
+        player.sendSystemMessage(heading);
+        var message=net.minecraft.network.chat.Component.literal("Chance of ≥1 deposit attempt per fresh chunk | average attempts")
+            .withStyle(net.minecraft.ChatFormatting.GRAY);
+        for(int pass=0;pass<2;pass++)for(var ore:Deposits.Ore.values()){
+            if((ore.preferred==province)!=(pass==0)||!blocks.containsKey(ore)||ore==Deposits.Ore.LAVA&&(caves||stoneFree))continue;
+            var f=Deposits.frequency(ore,province,richness,oreProfile);
+            var color=pass==0?net.minecraft.ChatFormatting.GREEN:net.minecraft.ChatFormatting.WHITE;
+            message.append(net.minecraft.network.chat.Component.literal("\n").withStyle(net.minecraft.ChatFormatting.RESET));
+            message.append(blocks.get(ore).normal().getBlock().getName().copy().withStyle(color));
+            message.append(net.minecraft.network.chat.Component.literal(String.format(java.util.Locale.ROOT,
+                "  %.1f%% | %.2f",100*f.chance(),f.expected())).withStyle(color));
+        }
+        message.append(net.minecraft.network.chat.Component.literal("\nEstimates before terrain/cave clipping and overlap; not a scan of mined or existing ores.").withStyle(net.minecraft.ChatFormatting.GRAY));
+        if(vanillaFeatures)message.append(net.minecraft.network.chat.Component.literal("\nVanilla/modded feature ores are not included.").withStyle(net.minecraft.ChatFormatting.YELLOW));
+        player.sendSystemMessage(message);
     }
     private EnumMap<Deposits.Ore,OrePair> oreBlocks(){
         var cached=ores;if(cached!=null)return cached;

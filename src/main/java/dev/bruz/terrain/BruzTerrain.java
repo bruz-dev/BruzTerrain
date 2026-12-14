@@ -10,6 +10,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.CreativeModeTabs;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -24,12 +28,18 @@ public final class BruzTerrain {
     public static final String ID="bruzterrain";
     private static final DeferredRegister<MapCodec<? extends ChunkGenerator>> GENERATORS=DeferredRegister.create(Registries.CHUNK_GENERATOR,ID);
     private static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOMES=DeferredRegister.create(Registries.BIOME_SOURCE,ID);
+    private static final DeferredRegister.Items ITEMS=DeferredRegister.createItems(ID);
+    public static final DeferredItem<ProspectorItem> PROSPECTOR=ITEMS.registerItem("prospector",ProspectorItem::new,new Item.Properties().stacksTo(1));
     static { GENERATORS.register("strategic",()->StrategicGenerator.CODEC);BIOMES.register("regional",()->ProvinceBiomeSource.CODEC); }
     public BruzTerrain(IEventBus modBus){
-        GENERATORS.register(modBus);BIOMES.register(modBus);
+        GENERATORS.register(modBus);BIOMES.register(modBus);ITEMS.register(modBus);
+        modBus.addListener(this::creativeTab);
         NeoForge.EVENT_BUS.addListener(this::travel);NeoForge.EVENT_BUS.addListener(this::commands);
         NeoForge.EVENT_BUS.addListener(this::spawn);
         NeoForge.EVENT_BUS.addListener(this::started);NeoForge.EVENT_BUS.addListener(this::stopping);
+    }
+    private void creativeTab(BuildCreativeModeTabContentsEvent event){
+        if(event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES))event.accept(PROSPECTOR.get());
     }
     private void spawn(LevelEvent.CreateSpawnPosition event){
         if(event.getLevel() instanceof ServerLevel level && level.dimension().equals(net.minecraft.world.level.Level.OVERWORLD)

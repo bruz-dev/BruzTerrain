@@ -26,7 +26,8 @@
         "block_end": true,
         "block_nether": false,
         "populate_animals": true,
-        "caves": true
+        "caves": true,
+        "ore_profile": 2
       }
     },
     "minecraft:the_nether": {

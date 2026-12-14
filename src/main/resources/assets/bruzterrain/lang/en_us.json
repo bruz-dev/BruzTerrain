@@ -2,5 +2,7 @@
   "generator.bruzterrain.strategic": "BruzTerrain — Battlefield Overworld",
   "generator.bruzterrain.strategic_nether": "BruzTerrain — Battlefield + Nether",
   "generator.bruzterrain.stone_free": "BruzTerrain — Stone-free Debug",
-  "generator.bruzterrain.vanilla": "Vanilla Overworld (original)"
+  "generator.bruzterrain.vanilla": "Vanilla Overworld (original)",
+  "item.bruzterrain.prospector": "Geological Surveyor",
+  "message.bruzterrain.prospector.unsupported": "No BruzTerrain geological survey is available in this dimension."
 }
