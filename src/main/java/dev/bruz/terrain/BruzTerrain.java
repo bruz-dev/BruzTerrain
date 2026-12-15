@@ -32,7 +32,7 @@ public final class BruzTerrain {
     private static final DeferredRegister<MapCodec<? extends ChunkGenerator>> GENERATORS=DeferredRegister.create(Registries.CHUNK_GENERATOR,ID);
     private static final DeferredRegister<MapCodec<? extends BiomeSource>> BIOMES=DeferredRegister.create(Registries.BIOME_SOURCE,ID);
     private static final DeferredRegister.Items ITEMS=DeferredRegister.createItems(ID);
-    public static final DeferredItem<ProspectorItem> PROSPECTOR=ITEMS.registerItem("prospector",ProspectorItem::new,new Item.Properties().stacksTo(1));
+    public static final DeferredItem<ProspectorItem> PROSPECTOR=ITEMS.registerItem("prospector",ProspectorItem::new,new Item.Properties().durability(256));
     static { GENERATORS.register("strategic",()->StrategicGenerator.CODEC);BIOMES.register("regional",()->ProvinceBiomeSource.CODEC); }
     public BruzTerrain(IEventBus modBus){
         GENERATORS.register(modBus);BIOMES.register(modBus);ITEMS.register(modBus);
