@@ -210,8 +210,11 @@ public final class Terrain {
     }
     public void fillChunk(int chunkX,int chunkZ,int[] heights,Land[] lands){
         if(heights.length<256||lands.length<256)throw new IllegalArgumentException("256 columns required");
+        ChunkNoise noise=version>=5?ChunkNoise.prepare(this,chunkX*16,chunkZ*16):null;
         for(int z=0;z<16;z++)for(int x=0;x<16;x++){
-            Column c=column(chunkX*16+x,chunkZ*16+z);int i=z*16+x;heights[i]=c.height;lands[i]=c.land;
+            int wx=chunkX*16+x,wz=chunkZ*16+z;
+            Column c=noise==null?column(wx,wz):Landscape.sample(this,wx,wz,noise);
+            int i=z*16+x;heights[i]=c.height;lands[i]=c.land;
         }
     }
 }

@@ -23,6 +23,25 @@ public final class PerformanceParityTest {
                 }
             }
         }
+        int[] heights=new int[256];
+        Terrain.Land[] lands=new Terrain.Land[256];
+        Random chunks=new Random(913771);
+        for(int version=5;version<=7;version++)for(int scale:new int[]{512,1553,2048,8192}){
+            for(int i=0;i<400;i++){
+                Terrain t=new Terrain(chunks.nextLong(),scale,version);
+                int range=i<100?60:1_875_000;
+                int cx=i<4?(i&1)-1:chunks.nextInt(-range,range);
+                int cz=i<4?(i>>1)-1:chunks.nextInt(-range,range);
+                t.fillChunk(cx,cz,heights,lands);
+                for(int j=0;j<256;j++){
+                    int x=cx*16+(j&15),z=cz*16+(j>>4);
+                    Terrain.Column expected=t.column(x,z);
+                    if(heights[j]!=expected.height()||lands[j]!=expected.land())
+                        throw new AssertionError("Chunk mismatch at "+t.seed()+"/"+version+"/"+scale+"/"+x+"/"+z);
+                    columns++;
+                }
+            }
+        }
         CaveColumnCache cache=new CaveColumnCache();
         for(long seed:new long[]{783219401L,99,-100,42}){
             Terrain t=new Terrain(seed,2048);

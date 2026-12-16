@@ -15,6 +15,19 @@ public final class Deposits {
         public final int min,max,base; public final Terrain.Province preferred;
         Ore(int min,int max,int base,Terrain.Province p){this.min=min;this.max=max;this.base=base;preferred=p;}
     }
+    private static final Ore[] ORES=Ore.values();
+    private record Offset(int x,int y,int z,long salt){}
+    private static final Offset[][] BODIES={null,body(1),body(2),body(3)};
+    private static Offset[] body(int radius){
+        // Preserve the original visit order, including overlapping ore attempts.
+        var offsets=new java.util.ArrayList<Offset>();
+        for(int dz=-radius;dz<=radius;dz++)for(int dy=-radius;dy<=radius;dy++)for(int dx=-radius;dx<=radius;dx++){
+            if(dx*dx+dy*dy+dz*dz<=radius*radius)
+                offsets.add(new Offset(dx,dy,dz,dx*31L+dy*131L+dz*521L));
+        }
+        return offsets.toArray(Offset[]::new);
+    }
+
     /**
      * One fractional deposit roll in addition to guaranteed attempts.
      * These are pre-clipping, pre-overlap deposit attempts, NOT ore-block or discovery odds.
@@ -64,7 +77,7 @@ public final class Deposits {
     }
     public static void generate(Terrain terrain,int cx,int cz,int richness,int profile,Sink sink){
         var province=terrain.province(cx*16+8,cz*16+8);
-        for(Ore ore:Ore.values()){
+        for(Ore ore:ORES){
             long h=terrain.hash(cx,cz,0x6283L+ore.ordinal()*0x12a9L);
             Frequency frequency=frequency(ore,province,richness,profile);
             int attempts=frequency.attempts(h);
@@ -73,10 +86,10 @@ public final class Deposits {
                 int x=3+Terrain.bounded(h,10),z=3+Terrain.bounded(h>>>12,10);
                 int y=ore.min+Terrain.bounded(Terrain.mix(h),ore.max-ore.min+1);
                 int radius=frequency.radius();
-                for(int dz=-radius;dz<=radius;dz++)for(int dy=-radius;dy<=radius;dy++)for(int dx=-radius;dx<=radius;dx++){
-                    if(dx*dx+dy*dy+dz*dz>radius*radius||y+dy<=Terrain.MIN_Y)continue;
-                    if(radius>1 && Terrain.bounded(Terrain.mix(h+dx*31L+dy*131L+dz*521L),5)==0)continue;
-                    sink.block(ore,x+dx,y+dy,z+dz);
+                for(Offset d:BODIES[radius]){
+                    if(y+d.y<=Terrain.MIN_Y)continue;
+                    if(radius>1 && Terrain.bounded(Terrain.mix(h+d.salt),5)==0)continue;
+                    sink.block(ore,x+d.x,y+d.y,z+d.z);
                 }
             }
         }

@@ -57,7 +57,14 @@ public final class StrategicGenerator extends ChunkGenerator {
     private volatile Terrain depositTerrain;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
-    private static final class Scratch {final int[] h=new int[256]; final Terrain.Land[] l=new Terrain.Land[256]; final int[] styles=new int[256]; final java.util.BitSet caveFloors=new java.util.BitSet(128*256),caveCeilings=new java.util.BitSet(128*256);}
+    private static final class Scratch {
+        final int[] h=new int[256],styles=new int[256];
+        final Terrain.Land[] l=new Terrain.Land[256];
+        final java.util.BitSet caveFloors=new java.util.BitSet(128*256),caveCeilings=new java.util.BitSet(128*256);
+        // 384 blocks plus the empty-column sentinel fit in nine bits.
+        final net.minecraft.util.SimpleBitStorage floor=new net.minecraft.util.SimpleBitStorage(9,256);
+        final net.minecraft.util.SimpleBitStorage surface=new net.minecraft.util.SimpleBitStorage(9,256);
+    }
     private static final ThreadLocal<Scratch> SCRATCH=ThreadLocal.withInitial(Scratch::new);
     private static final ThreadLocal<CaveColumnCache> COLUMN_CAVES=ThreadLocal.withInitial(CaveColumnCache::new);
     @jdk.jfr.Name("dev.bruz.terrain.ChunkGeneration")
@@ -164,6 +171,20 @@ public final class StrategicGenerator extends ChunkGenerator {
         }
         return y<0?DEEP:STONE;
     }
+    // Only for fresh standard chunks. Every surface material blocks motion,
+    // and water raises all maps except the two ocean-floor variants.
+    private static void installHeightmaps(ChunkAccess chunk,Scratch s){
+        for(int i=0;i<256;i++){
+            s.floor.set(i,s.h[i]+1-Terrain.MIN_Y);
+            s.surface.set(i,Math.max(s.h[i],Terrain.SEA)+1-Terrain.MIN_Y);
+        }
+        for(Heightmap.Types type:WG_MAPS){
+            boolean floor=type==Heightmap.Types.OCEAN_FLOOR||type==Heightmap.Types.OCEAN_FLOOR_WG;
+            // setHeightmap copies the packed data into the chunk's own storage.
+            chunk.setHeightmap(type,(floor?s.floor:s.surface).getRaw());
+        }
+    }
+
     @Override public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender,RandomState random,StructureManager structures,ChunkAccess chunk){
         // Already called on the scheduler's generation worker. Do not create another pool or block on it.
         Scratch s=SCRATCH.get();int cx=chunk.getPos().x,cz=chunk.getPos().z;
@@ -190,6 +211,11 @@ public final class StrategicGenerator extends ChunkGenerator {
         int min=Integer.MAX_VALUE,max=Integer.MIN_VALUE;
         for(int h:s.h){min=Math.min(min,h);max=Math.max(max,h);}
         LevelChunkSection[] sections=chunk.getSections();
+        boolean fresh=bulk&&!safeSpawn&&!stoneFree&&terrain().version()>=5
+            &&chunk.getMinBuildHeight()==Terrain.MIN_Y&&chunk.getHeight()==384
+            &&min>Terrain.MIN_Y+4&&max<=Terrain.MAX_Y;
+        if(fresh)for(LevelChunkSection section:sections)if(!section.hasOnlyAir()){fresh=false;break;}
+        final boolean fast=fresh;
         for(int si=0;si<sections.length;si++){
             int bottom=chunk.getMinBuildHeight()+si*16, top=bottom+15;
             if(top<Terrain.MIN_Y||bottom>Math.max(max,Terrain.SEA))continue;
@@ -211,6 +237,16 @@ public final class StrategicGenerator extends ChunkGenerator {
                 LevelChunkSection filled=new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY,uniform,PalettedContainer.Strategy.SECTION_STATES),old.getBiomes());
                 filled.recalcBlockCounts();sections[si]=filled;continue;
             }
+            // A fully buried mixed section only needs the exceptions to its
+            // dominant rock (bedrock or surface). Keep all biome containers.
+            boolean rockFilled=fast&&top<=min;
+            if(rockFilled){
+                BlockState rock=top<0?DEEP:STONE;
+                old=new LevelChunkSection(new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY,rock,
+                    PalettedContainer.Strategy.SECTION_STATES),old.getBiomes());
+                old.recalcBlockCounts();
+                sections[si]=old;
+            }
             old.acquire();
             try{
                 if(uniform!=null){
@@ -225,7 +261,7 @@ public final class StrategicGenerator extends ChunkGenerator {
                         int n=z*16+x,h=s.h[n];
                         if(bottom<=Terrain.MIN_Y&&top>=Terrain.MIN_Y)
                             old.setBlockState(x,Terrain.MIN_Y-bottom,z,BEDROCK,false);
-                        if(!stoneFree){
+                        if(!stoneFree&&!rockFilled){
                             int lo=bottom,hi=Math.min(top,h-4);
                             int deepEnd=Math.min(hi,-1);
                             for(int y=lo;y<=Math.min(deepEnd,Terrain.MIN_Y-1);y++)old.setBlockState(x,y-bottom,z,DEEP,false);
@@ -242,7 +278,8 @@ public final class StrategicGenerator extends ChunkGenerator {
         }
         if(event!=null)event.sections=event.lap();
         // The vanilla setter must see valid heightmaps before adding deposits.
-        Heightmap.primeHeightmaps(chunk,WG_MAPS);
+        if(fast)installHeightmaps(chunk,s);
+        else Heightmap.primeHeightmaps(chunk,WG_MAPS);
         if(event!=null)event.firstHeightmaps=event.lap();
         if(caves){
             s.caveFloors.clear();s.caveCeilings.clear();
@@ -258,11 +295,26 @@ public final class StrategicGenerator extends ChunkGenerator {
                     s.caveFloors.set((bottom-Terrain.MIN_Y)*256+n);
                     s.caveCeilings.set((roof-Terrain.MIN_Y)*256+n);
                 }
-                for(int y=bottom;y<=roof;y++){
+                // Keep the chunk setter for fluids and any nonstandard chunk.
+                int dryStart=fast?(fluid==Caves.AIR?bottom:Math.max(bottom,top+1)):roof+1;
+                for(int y=bottom;y<=roof&&y<dryStart;y++){
                     LevelChunkSection section=sections[chunk.getSectionIndex(y)];
                     BlockState prev=section.getBlockState(x,y&15,z);
                     if(prev!=STONE&&prev!=DEEP)continue;
                     chunk.setBlockState(cavePos.set(wx,y,wz),caveState(y,fluid,top),false);
+                }
+                // Dry carving is buried and precedes lighting. Lock once per
+                // section span and retain the section setter for block counts.
+                for(int y=dryStart;y<=roof;){
+                    LevelChunkSection section=sections[chunk.getSectionIndex(y)];
+                    int end=Math.min(roof,y|15);
+                    section.acquire();
+                    try{
+                        for(;y<=end;y++){
+                            BlockState prev=section.getBlockState(x,y&15,z);
+                            if(prev==STONE||prev==DEEP)section.setBlockState(x,y&15,z,CAVE_AIR,false);
+                        }
+                    }finally{section.release();}
                 }
             });
         }
@@ -283,7 +335,9 @@ public final class StrategicGenerator extends ChunkGenerator {
         if(event!=null)event.deposits=event.lap();
         if(caves&&caveProfile==2)decorateCaves(chunk,cx,cz,s);
         if(event!=null)event.caveDecoration=event.lap();
-        Heightmap.primeHeightmaps(chunk,WG_MAPS);
+        // Carving stops at h-8, decorations at h-7 and ores below h-4.
+        // None can move a fresh column's solid or water surface.
+        if(!fast)Heightmap.primeHeightmaps(chunk,WG_MAPS);
         if(event!=null){event.finalHeightmaps=event.lap();event.end();event.commit();}
         return CompletableFuture.completedFuture(chunk);
     }
@@ -453,6 +507,10 @@ public final class StrategicGenerator extends ChunkGenerator {
     }
     @Override public int getBaseHeight(int x,int z,Heightmap.Types type,LevelHeightAccessor height,RandomState random){
         var c=terrain().column(x,z);int h=Math.min(height.getMaxBuildHeight()-1,Math.max(c.height(),Terrain.SEA));
+        // All mountain styles have a solid top. Avoid four neighbouring
+        // terrain samples when the caller only needs the first free Y.
+        if(h==Math.max(c.height(),Terrain.SEA)&&c.height()>=height.getMinBuildHeight())
+            return (h>c.height()&&!type.isOpaque().test(WATER)?c.height():h)+1;
         int style=columnStyle(x,z,c);
         while(h>=height.getMinBuildHeight()&&!type.isOpaque().test(base(h,c.height(),c.land(),style)))h--;
         return h+1;
