@@ -16,7 +16,7 @@ public final class ProvinceBiomeSource extends BiomeSource {
     public static final MapCodec<ProvinceBiomeSource> CODEC=RecordCodecBuilder.mapCodec(i->i.group(
         Codec.LONG.fieldOf("terrain_seed").forGetter(s->s.terrain.seed()),
         Codec.intRange(512,8192).optionalFieldOf("region_scale",2048).forGetter(s->s.terrain.scale()),
-        Codec.intRange(1,5).optionalFieldOf("terrain_version",1).forGetter(s->s.terrain.version()),
+        Codec.intRange(1,6).optionalFieldOf("terrain_version",1).forGetter(s->s.terrain.version()),
         Biome.CODEC.listOf().fieldOf("biomes").forGetter(s->s.biomes)
     ).apply(i,ProvinceBiomeSource::new));
     final Terrain terrain;
