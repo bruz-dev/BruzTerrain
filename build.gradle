@@ -18,3 +18,9 @@ tasks.register('coreTest', JavaExec) {
     mainClass = 'dev.bruz.terrain.core.CoreTest'
 }
 check.dependsOn coreTest
+
+// The core suite uses standalone main methods, not JUnit discovery.
+// Gradle 9 otherwise fails :test before the real coreTest release gate.
+tasks.named('test', Test) { t ->
+    if (t.hasProperty('failOnNoDiscoveredTests')) t.failOnNoDiscoveredTests = false
+}

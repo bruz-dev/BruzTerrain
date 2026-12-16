@@ -22,6 +22,27 @@ final class Landscape {
         return mix(mix(dot(t.hash(ix,iz,salt),u,v),dot(t.hash(ix+1,iz,salt),u-1,v),fx),mix(dot(t.hash(ix,iz+1,salt),u,v-1),dot(t.hash(ix+1,iz+1,salt),u-1,v-1),fx),fz);
     }
     private static double ridge(double n){double r=clamp(1-Math.abs(n)*1.65);return r*r;}
+    // V6: bounded, jittered, rotated dry regions. Each ellipse plus its irregular
+    // edge fits well inside its cell; adjacent deserts cannot join along lattice axes.
+    // V5 remains byte-for-byte compatible for worlds with that serialized version.
+    static int desertCellSize(int scale){return Math.max(1024,Math.min(2400,scale));}
+    private static boolean desert(Terrain t,int x,int z,double radius2){
+        if(radius2<=850.0*850)return false;
+        int cell=desertCellSize(t.scale());
+        int gx=Math.floorDiv(x,cell),gz=Math.floorDiv(z,cell);
+        long b=t.hash(gx,gz,391);
+        if(Terrain.bounded(b,4)==0)return false;
+        double dx=Math.floorMod(x,cell)/(double)cell-0.5-(unit(Terrain.mix(b^17))-0.5)*0.12;
+        double dz=Math.floorMod(z,cell)/(double)cell-0.5-(unit(Terrain.mix(b^23))-0.5)*0.12;
+        // The maximum radius including edge noise is < 0.35 cell; cheap early reject.
+        if(dx*dx+dz*dz>=0.35*0.35)return false;
+        double rx=0.24+0.08*unit(Terrain.mix(b^29)),rz=0.20+0.08*unit(Terrain.mix(b^31));
+        double angle=Math.PI*unit(Terrain.mix(b^37));
+        double cos=StrictMath.cos(angle),sin=StrictMath.sin(angle);
+        double u=(dx*cos+dz*sin)/rx,v=(-dx*sin+dz*cos)/rz;
+        double edge=0.86+0.28*value(t,x,z,Math.max(48,cell/8),397);
+        return u*u+v*v<edge;
+    }
     static Terrain.Column sample(Terrain t,int x,int z){
         int s=t.scale();
         double radius2=(double)x*x+(double)z*z;
@@ -80,7 +101,7 @@ final class Landscape {
         if(y<=SEA+2)return new Terrain.Column(y,Terrain.Land.BEACH);
         double climate=mix(0.5,value(t,x,z,Math.max(1200,s*2),379),home);
         if(y>145&&uplift>0.3)return new Terrain.Column(y,climate<0.15?Terrain.Land.VOLCANIC:Terrain.Land.MOUNTAIN);
-        if(climate<0.18)return new Terrain.Column(y,Terrain.Land.DESERT);
+        if(t.version()>=6 ? desert(t,x,z,radius2) : climate<0.18)return new Terrain.Column(y,Terrain.Land.DESERT);
         if(radius2<=96.0*96)return new Terrain.Column(y,Terrain.Land.PLAINS);
         double woodland=0.72*value(t,wx,wz,Math.max(110,s/12),383)+0.28*value(t,x,z,Math.max(35,s/45),389);
         return new Terrain.Column(y,woodland>0.56?Terrain.Land.FOREST:Terrain.Land.PLAINS);
