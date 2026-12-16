@@ -384,7 +384,7 @@ public final class StrategicGenerator extends ChunkGenerator {
     @Override public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structures,RandomState random,long seed){
         regional.bindWorldSeed(seed);
         return ChunkGeneratorStructureState.createForFlat(random,seed,getBiomeSource(),selectedWorldgen()
-            ?structures.listElements().filter(h->h.unwrapKey().map(k->k.location().equals(ResourceLocation.parse("minecraft:ancient_cities"))).orElse(false))
+            ?structures.listElements().filter(h->h.unwrapKey().map(k->k.location().equals(ResourceLocation.parse("minecraft:ancient_cities"))).orElse(false)).<net.minecraft.core.Holder<StructureSet>>map(h->h)
             :java.util.stream.Stream.empty());
     }
     @Override public void createStructures(RegistryAccess registries,ChunkGeneratorStructureState state,StructureManager structures,ChunkAccess chunk,StructureTemplateManager templates){
