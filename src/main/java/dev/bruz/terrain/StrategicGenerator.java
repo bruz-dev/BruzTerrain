@@ -43,7 +43,6 @@ public final class StrategicGenerator extends ChunkGenerator {
         Codec.BOOL.optionalFieldOf("caves",false).forGetter(g->g.caves),
         Codec.intRange(1,2).optionalFieldOf("ore_profile",1).forGetter(g->g.oreProfile),
         Codec.intRange(1,2).optionalFieldOf("cave_profile",1).forGetter(g->g.caveProfile),
-        Codec.BOOL.optionalFieldOf("private_geology",false).forGetter(g->g.privateGeology),
         Codec.intRange(0,8192).optionalFieldOf("geology_scale",0).forGetter(g->g.geologyScale)
     ).apply(i,StrategicGenerator::new));
     private static final BlockState AIR=Blocks.AIR.defaultBlockState(), STONE=Blocks.STONE.defaultBlockState(),
@@ -52,9 +51,9 @@ public final class StrategicGenerator extends ChunkGenerator {
         SAND=Blocks.SAND.defaultBlockState(), SANDSTONE=Blocks.SANDSTONE.defaultBlockState(),
         GRAVEL=Blocks.GRAVEL.defaultBlockState(), BASALT=Blocks.BASALT.defaultBlockState();
     private static final EnumSet<Heightmap.Types> WG_MAPS=EnumSet.allOf(Heightmap.Types.class);
-    private final Terrain terrain;
+    private final ProvinceBiomeSource regional;
     private final int richness,oreProfile,caveProfile,geologyScale;
-    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree,caves,privateGeology;
+    private final boolean bulk,vanillaFeatures,populateAnimals,blockEnd,blockNether,stoneFree,caves;
     private volatile Terrain depositTerrain;
     private record OrePair(BlockState normal,BlockState deep){}
     private volatile EnumMap<Deposits.Ore,OrePair> ores;
@@ -78,43 +77,69 @@ public final class StrategicGenerator extends ChunkGenerator {
         long lap(){long now=System.nanoTime(),delta=now-previous;previous=now;return delta;}
     }
     private static final jdk.jfr.EventType GENERATION_EVENT=jdk.jfr.EventType.getEventType(GenerationEvent.class);
-    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile,int caveProfile,boolean privateGeology,int geologyScale){
-        super(source);
+    public StrategicGenerator(BiomeSource source,int richness,boolean bulk,boolean vanillaFeatures,boolean populateAnimals,boolean blockEnd,boolean blockNether,boolean stoneFree,boolean caves,int oreProfile,int caveProfile,int geologyScale){
+        super(source,biome->generationSettings(source,biome,vanillaFeatures,stoneFree));
         if(!(source instanceof ProvinceBiomeSource p))throw new IllegalArgumentException("bruzterrain:strategic requires bruzterrain:regional biome_source");
-        this.terrain=p.terrain;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;this.oreProfile=oreProfile;this.caveProfile=caveProfile;this.privateGeology=privateGeology;
+        this.regional=p;this.richness=richness;this.bulk=bulk;this.vanillaFeatures=vanillaFeatures;this.populateAnimals=populateAnimals;this.blockEnd=blockEnd;this.blockNether=blockNether;this.stoneFree=stoneFree;this.caves=caves&&!stoneFree;this.oreProfile=oreProfile;this.caveProfile=caveProfile;
         if(geologyScale!=0&&geologyScale<128)throw new IllegalArgumentException("geology_scale must be 0 (legacy) or 128..8192");
         this.geologyScale=geologyScale;
         if(stoneFree&&vanillaFeatures)throw new IllegalArgumentException("stone_free is incompatible with vanilla_features");
     }
-    public Terrain terrain(){return terrain;}
+    public Terrain terrain(){return regional.terrain;}
     Terrain geology(){
-        int scale=geologyScale==0?terrain.scale():geologyScale;
-        if(!privateGeology&&scale==terrain.geologyScale())return terrain;
+        Terrain surface=terrain();
+        int scale=geologyScale==0?surface.scale():geologyScale;
+        if(scale==surface.geologyScale())return surface;
         var current=depositTerrain;
-        if(current==null){
-            current=new Terrain(privateGeology?WorldGeology.seed():terrain.seed(),terrain.scale(),terrain.version(),scale);
+        if(current==null||current.seed()!=surface.seed()){
+            current=new Terrain(surface.seed(),surface.scale(),surface.version(),scale);
             depositTerrain=current;
         }
         return current;
     }
+    // Retain the vanilla placement modifiers, order, random streams and biome filters
+    // for selected features, without enabling vanilla ore generation or all mod features.
+    private static final java.util.Set<String> SELECTED_FEATURES=java.util.Set.of(
+        "amethyst_geode","bamboo_light","bamboo","trees_jungle","patch_sugar_cane",
+        "patch_sugar_cane_desert","patch_sugar_cane_swamp","patch_sugar_cane_badlands",
+        "kelp_cold","kelp_warm","seagrass_normal","seagrass_simple","seagrass_river",
+        "seagrass_deep","seagrass_cold","seagrass_warm","seagrass_deep_cold","seagrass_deep_warm",
+        "sculk_vein","sculk_patch_deep_dark","patch_melon","patch_melon_sparse","vines");
+    private static net.minecraft.world.level.biome.BiomeGenerationSettings generationSettings(
+        BiomeSource source,net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome,
+        boolean all,boolean stoneFree){
+        var settings=biome.value().getGenerationSettings();
+        if(all)return settings;
+        if(stoneFree||!(source instanceof ProvinceBiomeSource p)||p.terrain.version()<7)
+            return net.minecraft.world.level.biome.BiomeGenerationSettings.EMPTY;
+        var builder=new net.minecraft.world.level.biome.BiomeGenerationSettings.PlainBuilder();
+        var steps=settings.features();
+        for(int i=0;i<steps.size();i++)for(var feature:steps.get(i)){
+            var key=feature.unwrapKey();
+            if(key.isPresent()&&key.get().location().getNamespace().equals("minecraft")
+                &&SELECTED_FEATURES.contains(key.get().location().getPath()))builder.addFeature(i,feature);
+        }
+        return builder.build();
+    }
+    private boolean selectedWorldgen(){return terrain().version()>=7&&!stoneFree;}
     public boolean blocks(ResourceLocation dimension){return (blockEnd&&dimension.equals(Level.END.location()))||(blockNether&&dimension.equals(Level.NETHER.location()));}
     @Override protected MapCodec<? extends ChunkGenerator> codec(){return CODEC;}
     @Override public int getSeaLevel(){return Terrain.SEA;}
     @Override public int getMinY(){return Terrain.MIN_Y;}
     @Override public int getGenDepth(){return 384;}
-    @Override public int getSpawnHeight(LevelHeightAccessor height){return Math.max(height.getMinBuildHeight()+1,Math.min(height.getMaxBuildHeight()-2,terrain.column(0,0).height()+1));}
+    @Override public int getSpawnHeight(LevelHeightAccessor height){return Math.max(height.getMinBuildHeight()+1,Math.min(height.getMaxBuildHeight()-2,terrain().column(0,0).height()+1));}
     // V5 materials derive from actual neighboring column heights, including across chunk edges.
     private int mountainStyle(int h,int slope){
         if(h>=245&&slope<=1)return 2;
         return slope>=2||h>=210?1:0;
     }
     private int columnStyle(int x,int z,Terrain.Column c){
-        if(terrain.version()<5||c.land()!=Terrain.Land.MOUNTAIN||stoneFree)return 0;
+        if(terrain().version()<5||c.land()!=Terrain.Land.MOUNTAIN||stoneFree)return 0;
         int h=c.height(),slope=0;
-        slope=Math.max(slope,Math.abs(h-terrain.column(x-1,z).height()));
-        slope=Math.max(slope,Math.abs(h-terrain.column(x+1,z).height()));
-        slope=Math.max(slope,Math.abs(h-terrain.column(x,z-1).height()));
-        slope=Math.max(slope,Math.abs(h-terrain.column(x,z+1).height()));
+        slope=Math.max(slope,Math.abs(h-terrain().column(x-1,z).height()));
+        slope=Math.max(slope,Math.abs(h-terrain().column(x+1,z).height()));
+        slope=Math.max(slope,Math.abs(h-terrain().column(x,z-1).height()));
+        slope=Math.max(slope,Math.abs(h-terrain().column(x,z+1).height()));
         return mountainStyle(h,slope);
     }
     private BlockState base(int y,int h,Terrain.Land land,int style){
@@ -132,7 +157,7 @@ public final class StrategicGenerator extends ChunkGenerator {
             return switch(land){
                 case DESERT,BEACH -> y>=h-2?SAND:SANDSTONE;
                 case OCEAN,RIVER -> y==h?GRAVEL:STONE;
-                case MOUNTAIN -> terrain.version()>=5?(style==2?(y==h?Blocks.SNOW_BLOCK.defaultBlockState():STONE):style==1?STONE:y==h?GRASS:DIRT):h>(terrain.version()>=3?190:110)?STONE:y==h?GRASS:DIRT;
+                case MOUNTAIN -> terrain().version()>=5?(style==2?(y==h?Blocks.SNOW_BLOCK.defaultBlockState():STONE):style==1?STONE:y==h?GRASS:DIRT):h>(terrain().version()>=3?190:110)?STONE:y==h?GRASS:DIRT;
                 case VOLCANIC -> BASALT;
                 default -> y==h?GRASS:DIRT;
             };
@@ -144,16 +169,16 @@ public final class StrategicGenerator extends ChunkGenerator {
         Scratch s=SCRATCH.get();int cx=chunk.getPos().x,cz=chunk.getPos().z;
         GenerationEvent event=GENERATION_EVENT.isEnabled()?new GenerationEvent():null;
         if(event!=null){event.chunkX=cx;event.chunkZ=cz;event.begin();event.previous=System.nanoTime();}
-        terrain.fillChunk(cx,cz,s.h,s.l);
+        terrain().fillChunk(cx,cz,s.h,s.l);
         java.util.Arrays.fill(s.styles,0);
-        if(terrain.version()>=5&&!stoneFree){
+        if(terrain().version()>=5&&!stoneFree){
             for(int z=0;z<16;z++)for(int x=0;x<16;x++){
                 int n=z*16+x,h=s.h[n],wx=cx*16+x,wz=cz*16+z;
                 if(s.l[n]!=Terrain.Land.MOUNTAIN)continue;
-                int dx0=x>0?s.h[n-1]:terrain.column(wx-1,wz).height();
-                int dx1=x<15?s.h[n+1]:terrain.column(wx+1,wz).height();
-                int dz0=z>0?s.h[n-16]:terrain.column(wx,wz-1).height();
-                int dz1=z<15?s.h[n+16]:terrain.column(wx,wz+1).height();
+                int dx0=x>0?s.h[n-1]:terrain().column(wx-1,wz).height();
+                int dx1=x<15?s.h[n+1]:terrain().column(wx+1,wz).height();
+                int dz0=z>0?s.h[n-16]:terrain().column(wx,wz-1).height();
+                int dz1=z<15?s.h[n+16]:terrain().column(wx,wz+1).height();
                 int slope=Math.max(Math.max(Math.abs(h-dx0),Math.abs(h-dx1)),Math.max(Math.abs(h-dz0),Math.abs(h-dz1)));
                 s.styles[n]=mountainStyle(h,slope);
             }
@@ -224,7 +249,7 @@ public final class StrategicGenerator extends ChunkGenerator {
             // Rasterize only the affected spans. Keep at least seven solid blocks above them.
             // Standard chunk writes keep light sources and heightmap bookkeeping consistent.
             BlockPos.MutableBlockPos cavePos=new BlockPos.MutableBlockPos();
-            Caves.chunk(terrain,cx,cz,caveProfile,(wx,wz,lo,hi,fluid,top)->{
+            Caves.chunk(terrain(),cx,cz,caveProfile,(wx,wz,lo,hi,fluid,top)->{
                 int x=wx&15,z=wz&15;
                 int bottom=Math.max(lo,chunk.getMinBuildHeight()+1);
                 int roof=Math.min(Math.min(hi,Caves.roofLimit(s.h[z*16+x])),chunk.getMaxBuildHeight()-1);
@@ -272,13 +297,13 @@ public final class StrategicGenerator extends ChunkGenerator {
             for(int i=candidates.nextSetBit(0);i>=0;i=candidates.nextSetBit(i+1)){
                 int x=cx*16+(i&15),z=cz*16+((i>>>4)&15),y=(i>>>8)+Terrain.MIN_Y;
                 if(y+dy<=chunk.getMinBuildHeight()||y+dy>=chunk.getMaxBuildHeight())continue;
-                long h=terrain.hash(x,z,0x61b12L+y*117L+side*901L);
+                long h=terrain().hash(x,z,0x61b12L+y*117L+side*901L);
                 if(Terrain.bounded(h,3)==0)continue;
                 if(!chunk.getBlockState(pos.set(x,y,z)).is(Blocks.CAVE_AIR))continue;
                 var support=chunk.getBlockState(pos.set(x,y+dy,z));
                 if(support!=STONE&&support!=DEEP)continue;
                 // Regional palettes mixed with smaller patches; deep caverns stay darker.
-                long region=terrain.hash(Math.floorDiv(x,48),Math.floorDiv(z,48),0x701bL+(y<0?1:0));
+                long region=terrain().hash(Math.floorDiv(x,48),Math.floorDiv(z,48),0x701bL+(y<0?1:0));
                 int theme=Terrain.bounded(region,4);
                 int detail=Terrain.bounded(h>>>17,12);
                 BlockState wall=switch(theme){
@@ -351,41 +376,50 @@ public final class StrategicGenerator extends ChunkGenerator {
             ores=m;return m;
         }
     }
-    @Override public void validate(){if(vanillaFeatures)super.validate();}
+    @Override public void validate(){if(vanillaFeatures||selectedWorldgen())super.validate();}
     @Override public void buildSurface(WorldGenRegion region,StructureManager structures,RandomState random,ChunkAccess chunk){}
     @Override public void applyCarvers(WorldGenRegion region,long seed,RandomState random,BiomeManager biomes,StructureManager structures,ChunkAccess chunk,GenerationStep.Carving step){
         // Lightweight caves are already carved in fillFromNoise; skip vanilla 3D carving.
     }
     @Override public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structures,RandomState random,long seed){
-        return ChunkGeneratorStructureState.createForFlat(random,seed,getBiomeSource(),java.util.stream.Stream.empty());
+        regional.bindWorldSeed(seed);
+        return ChunkGeneratorStructureState.createForFlat(random,seed,getBiomeSource(),selectedWorldgen()
+            ?structures.listElements().filter(h->h.unwrapKey().map(k->k.location().equals(ResourceLocation.parse("minecraft:ancient_cities"))).orElse(false))
+            :java.util.stream.Stream.empty());
     }
-    @Override public void createStructures(RegistryAccess registries,ChunkGeneratorStructureState state,StructureManager structures,ChunkAccess chunk,StructureTemplateManager templates){}
-    @Override public void createReferences(WorldGenLevel region,StructureManager structures,ChunkAccess chunk){}
+    @Override public void createStructures(RegistryAccess registries,ChunkGeneratorStructureState state,StructureManager structures,ChunkAccess chunk,StructureTemplateManager templates){
+        if(selectedWorldgen())super.createStructures(registries,state,structures,chunk,templates);
+    }
+    @Override public void createReferences(WorldGenLevel region,StructureManager structures,ChunkAccess chunk){
+        if(selectedWorldgen())super.createReferences(region,structures,chunk);
+    }
     @Override public void spawnOriginalMobs(WorldGenRegion region){
         if(!populateAnimals)return;
         var center=region.getCenter();int x=center.getMiddleBlockX(),z=center.getMiddleBlockZ();
-        var c=terrain.column(x,z);if(c.height()<Terrain.SEA||c.land()==Terrain.Land.VOLCANIC)return;
+        var c=terrain().column(x,z);if(c.height()<Terrain.SEA||c.land()==Terrain.Land.VOLCANIC)return;
         NaturalSpawner.spawnMobsForChunkGeneration(region,region.getBiome(new BlockPos(x,c.height()+1,z)),center,
-            net.minecraft.util.RandomSource.create(terrain.hash(center.x,center.z,0x6f42L)));
+            net.minecraft.util.RandomSource.create(terrain().hash(center.x,center.z,0x6f42L)));
     }
     @Override public void applyBiomeDecoration(WorldGenLevel world,ChunkAccess chunk,StructureManager structures){
         if(vanillaFeatures){super.applyBiomeDecoration(world,chunk,structures);Heightmap.primeHeightmaps(chunk,WG_MAPS);return;}
+        if(selectedWorldgen())super.applyBiomeDecoration(world,chunk,structures);
         int cx=chunk.getPos().x,cz=chunk.getPos().z,wx=cx*16,wz=cz*16;
-        long hash=terrain.hash(cx,cz,0xabcdeL);
-        var center=terrain.column(wx+8,wz+8);
-        int trees=center.land()==Terrain.Land.FOREST?(terrain.version()>=3?7:5):center.land()==Terrain.Land.PLAINS&&Terrain.bounded(hash,terrain.version()>=3?15:9)==0?1:0;
-        if(terrain.version()>=3&&Math.abs(cx)<=3&&Math.abs(cz)<=3)trees=0;
+        long hash=terrain().hash(cx,cz,0xabcdeL);
+        var center=terrain().column(wx+8,wz+8);
+        int trees=center.land()==Terrain.Land.FOREST?(terrain().version()>=3?7:5):center.land()==Terrain.Land.PLAINS&&Terrain.bounded(hash,terrain().version()>=3?15:9)==0?1:0;
+        if(terrain().version()>=3&&Math.abs(cx)<=3&&Math.abs(cz)<=3)trees=0;
         for(int i=0;i<trees;i++){
             hash=Terrain.mix(hash+i+1);int x=2+Terrain.bounded(hash,12),z=2+Terrain.bounded(hash>>>15,12);
-            var c=terrain.column(wx+x,wz+z);int y=c.height();
+            var c=terrain().column(wx+x,wz+z);int y=c.height();
             if(c.land()!=Terrain.Land.FOREST&&c.land()!=Terrain.Land.PLAINS)continue;
-            int slopeLimit=terrain.version()>=3?2:1;
-            if(Math.abs(terrain.column(wx+x+2,wz+z).height()-y)>slopeLimit||Math.abs(terrain.column(wx+x,wz+z+2).height()-y)>slopeLimit)continue;
+            if(selectedWorldgen()&&terrain().jungle(wx+x,wz+z,c))continue;
+            int slopeLimit=terrain().version()>=3?2:1;
+            if(Math.abs(terrain().column(wx+x+2,wz+z).height()-y)>slopeLimit||Math.abs(terrain().column(wx+x,wz+z+2).height()-y)>slopeLimit)continue;
             var p=new BlockPos(wx+x,y+1,wz+z);
             if(!chunk.getBlockState(p.below()).is(Blocks.GRASS_BLOCK)||!chunk.getBlockState(p).isAir())continue;
-            int height=4+Terrain.bounded(hash>>>24,terrain.version()>=3?5:3);
+            int height=4+Terrain.bounded(hash>>>24,terrain().version()>=3?5:3);
             boolean birch=Terrain.bounded(hash>>>32,4)==0;
-            boolean spruce=terrain.version()>=5&&c.land()==Terrain.Land.FOREST&&(y>112||Terrain.bounded(hash>>>17,5)==0);
+            boolean spruce=terrain().version()>=5&&c.land()==Terrain.Land.FOREST&&(y>112||Terrain.bounded(hash>>>17,5)==0);
             var log=(spruce?Blocks.SPRUCE_LOG:birch?Blocks.BIRCH_LOG:Blocks.OAK_LOG).defaultBlockState();
             var leaves=(spruce?Blocks.SPRUCE_LEAVES:birch?Blocks.BIRCH_LEAVES:Blocks.OAK_LEAVES).defaultBlockState().setValue(LeavesBlock.PERSISTENT,true);
             for(int dy=0;dy<height;dy++)if(chunk.getBlockState(p.above(dy)).isAir())chunk.setBlockState(p.above(dy),log,false);
@@ -399,11 +433,11 @@ public final class StrategicGenerator extends ChunkGenerator {
         }
         for(int i=0;i<10;i++){
             hash=Terrain.mix(hash+i+13);int x=Terrain.bounded(hash,16),z=Terrain.bounded(hash>>>14,16);
-            var c=terrain.column(wx+x,wz+z);var pos=new BlockPos(wx+x,c.height()+1,wz+z);
+            var c=terrain().column(wx+x,wz+z);var pos=new BlockPos(wx+x,c.height()+1,wz+z);
             if(!chunk.getBlockState(pos).isAir())continue;
             var under=chunk.getBlockState(pos.below());
             if(under.is(Blocks.GRASS_BLOCK)){
-                if(x>0&&x<15&&z>0&&z<15&&Terrain.bounded(hash>>>19,6)==0){
+                if(!selectedWorldgen()&&x>0&&x<15&&z>0&&z<15&&Terrain.bounded(hash>>>19,6)==0){
                     var floor=pos.below();
                     if(chunk.getBlockState(floor.east()).is(Blocks.WATER)||chunk.getBlockState(floor.west()).is(Blocks.WATER)||chunk.getBlockState(floor.north()).is(Blocks.WATER)||chunk.getBlockState(floor.south()).is(Blocks.WATER)){
                         chunk.setBlockState(pos,Blocks.SUGAR_CANE.defaultBlockState(),false);continue;
@@ -418,18 +452,18 @@ public final class StrategicGenerator extends ChunkGenerator {
         Heightmap.primeHeightmaps(chunk,WG_MAPS);
     }
     @Override public int getBaseHeight(int x,int z,Heightmap.Types type,LevelHeightAccessor height,RandomState random){
-        var c=terrain.column(x,z);int h=Math.min(height.getMaxBuildHeight()-1,Math.max(c.height(),Terrain.SEA));
+        var c=terrain().column(x,z);int h=Math.min(height.getMaxBuildHeight()-1,Math.max(c.height(),Terrain.SEA));
         int style=columnStyle(x,z,c);
         while(h>=height.getMinBuildHeight()&&!type.isOpaque().test(base(h,c.height(),c.land(),style)))h--;
         return h+1;
     }
     @Override public NoiseColumn getBaseColumn(int x,int z,LevelHeightAccessor height,RandomState random){
-        var c=terrain.column(x,z);int min=height.getMinBuildHeight();BlockState[] states=new BlockState[height.getHeight()];
+        var c=terrain().column(x,z);int min=height.getMinBuildHeight();BlockState[] states=new BlockState[height.getHeight()];
         int style=columnStyle(x,z,c);
         for(int i=0;i<states.length;i++)states[i]=base(min+i,c.height(),c.land(),style);
         if(caves){
             // DH and other base-column consumers see the same geometry as real chunks.
-            COLUMN_CAVES.get().column(terrain,x,z,caveProfile,(wx,wz,lo,hi,fluid,top)->{
+            COLUMN_CAVES.get().column(terrain(),x,z,caveProfile,(wx,wz,lo,hi,fluid,top)->{
                 int bottom=Math.max(lo,min+1),roof=Math.min(Math.min(hi,Caves.roofLimit(c.height())),min+states.length-1);
                 for(int y=bottom;y<=roof;y++){
                     int index=y-min;
@@ -440,6 +474,6 @@ public final class StrategicGenerator extends ChunkGenerator {
         return new NoiseColumn(min,states);
     }
     @Override public void addDebugScreenInfo(List<String> lines,RandomState random,BlockPos pos){
-        var c=terrain.column(pos.getX(),pos.getZ());lines.add("BruzTerrain v"+terrain.version()+(stoneFree?" [stone-free]":"")+": "+c.land()+" / "+"geology: use surveyor"+" / Y"+c.height());
+        var c=terrain().column(pos.getX(),pos.getZ());lines.add("BruzTerrain v"+terrain().version()+(stoneFree?" [stone-free]":"")+": "+c.land()+" / "+"geology: use surveyor"+" / Y"+c.height());
     }
 }

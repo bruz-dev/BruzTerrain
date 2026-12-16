@@ -6,7 +6,6 @@
         "type": "bruzterrain:strategic",
         "biome_source": {
           "type": "bruzterrain:regional",
-          "terrain_seed": 783219401,
           "region_scale": 2048,
           "biomes": [
             "minecraft:plains",
@@ -16,9 +15,11 @@
             "minecraft:ocean",
             "minecraft:river",
             "minecraft:beach",
-            "minecraft:badlands"
+            "minecraft:badlands",
+            "minecraft:jungle",
+            "minecraft:deep_dark"
           ],
-          "terrain_version": 6
+          "terrain_version": 7
         },
         "regional_richness": 4,
         "bulk_sections": true,
@@ -29,7 +30,6 @@
         "caves": true,
         "ore_profile": 2,
         "cave_profile": 2,
-        "private_geology": true,
         "geology_scale": 512
       }
     },

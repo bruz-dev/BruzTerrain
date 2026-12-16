@@ -19,9 +19,6 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
-import net.neoforged.neoforge.event.server.ServerStoppedEvent;
-import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -37,8 +34,6 @@ public final class BruzTerrain {
     public BruzTerrain(IEventBus modBus){
         GENERATORS.register(modBus);BIOMES.register(modBus);ITEMS.register(modBus);
         modBus.addListener(this::creativeTab);
-        NeoForge.EVENT_BUS.addListener(this::aboutToStart);
-        NeoForge.EVENT_BUS.addListener(this::stopped);
         NeoForge.EVENT_BUS.addListener(this::travel);NeoForge.EVENT_BUS.addListener(this::commands);
         NeoForge.EVENT_BUS.addListener(this::spawn);
         NeoForge.EVENT_BUS.addListener(this::started);NeoForge.EVENT_BUS.addListener(this::stopping);
@@ -55,10 +50,6 @@ public final class BruzTerrain {
             event.setCanceled(true);
         }
     }
-    private void aboutToStart(ServerAboutToStartEvent event){
-        WorldGeology.open(event.getServer().getWorldPath(LevelResource.ROOT));
-    }
-    private void stopped(ServerStoppedEvent event){WorldGeology.close();}
     private void started(ServerStartedEvent event){
         if(event.getServer().overworld().getChunkSource().getGenerator() instanceof StrategicGenerator)DhCompatibility.useChunksOnly();
     }

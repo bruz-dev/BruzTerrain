@@ -8,11 +8,11 @@ public final class Terrain {
     public record Column(int height, Land land) {}
     private final long seed;
     private final int scale, version, geologyScale;
-    public Terrain(long seed, int scale) { this(seed,scale,6); }
+    public Terrain(long seed, int scale) { this(seed,scale,7); }
     public Terrain(long seed, int scale,int version) { this(seed,scale,version,scale); }
     public Terrain(long seed,int scale,int version,int geologyScale) {
         if(scale<512 || scale>8192) throw new IllegalArgumentException("region_scale must be 512..8192");
-        if(version<1||version>6)throw new IllegalArgumentException("terrain_version must be 1..6");
+        if(version<1||version>7)throw new IllegalArgumentException("terrain_version must be 1..7");
         if(geologyScale<128||geologyScale>8192)throw new IllegalArgumentException("geology_scale must be 128..8192");
         this.seed=seed; this.scale=scale; this.version=version; this.geologyScale=geologyScale;
     }
@@ -179,6 +179,19 @@ public final class Terrain {
         else if(land==Land.OCEAN||land==Land.RIVER)land=Land.PLAINS;
         if(spawn<0.5 && height>SEA+2)land=Land.PLAINS;
         return new Column(height,land);
+    }
+    /** Humid lowland forest patches; the spawn clearing and desert/sea geography remain intact. */
+    public boolean jungle(int x,int z,Column c){
+        if(version<7||c.land()!=Land.FOREST||c.height()>145||(double)x*x+(double)z*z<=850.0*850)return false;
+        int size=Math.max(384,scale/2);
+        int wx=x+(int)((noise(x,z,Math.max(128,size/3),411)-0.5)*size*0.55);
+        int wz=z+(int)((noise(x,z,Math.max(128,size/3),413)-0.5)*size*0.55);
+        return noise(wx,wz,size,419)>0.55;
+    }
+    /** Deep dark under inland uplands; includes the vanilla ancient-city anchor Y=-27. */
+    public boolean deepDark(int x,int z,Column c){
+        return version>=7&&c.height()>=115&&(c.land()==Land.MOUNTAIN||c.land()==Land.FOREST||c.land()==Land.PLAINS)
+            &&(double)x*x+(double)z*z>850.0*850;
     }
     /** Nearest deterministic jittered geological cell, independent of surface climate. */
     public Province province(int x,int z){
